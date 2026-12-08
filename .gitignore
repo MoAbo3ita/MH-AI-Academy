@@ -18,3 +18,6 @@ dist
 # backups & reports
 *.backup
 audit-report.json
+
+# اختبارات محلية (فيها باسوورد تجريبي للسيرفر الوهمي): ما تترفعش على الريبو العام
+tests/
