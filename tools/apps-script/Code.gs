@@ -1,5 +1,5 @@
 //=====================================================
-// MH AI Academy — Mail Relay (Google Apps Script)  v2
+// MH AI Academy — Mail Relay (Google Apps Script)  v3 (تقرير يومي + نسخة احتياطية أسبوعية)
 // Owner: Mohamed Hany
 // قاعدة البيانات (Supabase) تبعت "حدث" لهنا، والسكربت يبعت الإيميلات.
 // الإعدادات السرية في: Project Settings ← Script properties (مش في الكود):
@@ -21,7 +21,7 @@ function esc_(s) {
   });
 }
 function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
-function doGet() { return json_({ status: "success", message: "MH AI Academy Mail API Running v2" }); }
+function doGet() { return json_({ status: "success", message: "MH AI Academy Mail API Running v3" }); }
 
 function doPost(e) {
   try {
@@ -246,8 +246,106 @@ const HANDLERS = {
     toAdmin_("🔚 انتهى اشتراك " + s.name, layout_("danger", "انتهى اشتراك طالب", "اشتراك الطالب ده انتهى النهاردة:",
       big_("تاريخ الانتهاء", fmtDate_(d.until), "danger") + rows_(studentRows_(s)),
       [{ label: "واتساب الطالب", href: wa_(s.phone), color: "#25D366" }, { label: "فتح لوحة الأدمن", href: adminLink_(d) }]));
+  },
+
+  // تقرير يومي للأدمن (من pg_cron كل يوم الصبح)
+  daily_report: function (d) {
+    const r = d.report || {}, h = r.signup_health || {}, w = r.webhook || {};
+    const quota = MailApp.getRemainingDailyQuota();   // إيميلات فاضلة النهاردة (حد Gmail)
+    const problems = [];
+    if (h.ok === false) problems.push("🔴 التسجيل واقف! أي طالب بيحاول يعمل حساب هيفشل. السبب: " + (h.error || "غير معروف"));
+    if (r.mail_errors > 0) problems.push("الإشعارات: " + r.mail_errors + " إيميل فشل يتبعت في آخر 24 ساعة.");
+    if (w.checked && w.failed > 0) problems.push("سكربت الإيميل رد بخطأ " + w.failed + " مرة من " + w.total + " (ممكن كلمة السر مختلفة أو السكربت محتاج نشر جديد).");
+    if (quota < 20) problems.push("فاضل " + quota + " إيميل بس من حد Gmail النهاردة.");
+    const tone = h.ok === false ? "danger" : problems.length ? "warn" : "success";
+    const title = h.ok === false ? "تنبيه: التسجيل واقف" : problems.length ? "تقرير اليوم: فيه حاجات محتاجة نظرة" : "تقرير اليوم: كل حاجة تمام";
+    const names = (r.new_student_names || []).join("، ");
+    const body =
+      (problems.length ? problems.map(function (p) { return note_("مشكلة", p, h.ok === false ? "danger" : "warn"); }).join("") : note_("الحالة", "التسجيل شغّال، والإشعارات بتتبعت من غير أخطاء.", "success")) +
+      rows_([
+        ["حسابات جديدة (24 ساعة)", String(r.new_students || 0)],
+        ["أسماء الجدد", names],
+        ["تسجيلات من الصفحة العامة", String(r.new_registrations || 0)],
+        ["طلبات دفع مستنية مراجعتك", String(r.pending_orders || 0)],
+        ["طلبات اشتراك مستنية", String(r.pending_subscriptions || 0)],
+        ["اشتراكات هتخلص خلال 3 أيام", String(r.expiring_3_days || 0)],
+        ["مشتركين ساريين / كل الطلاب", (r.active_subscribers || 0) + " / " + (r.total_students || 0)],
+        ["إشعارات اتبعتت (24 ساعة)", String(r.mail_events || 0)],
+        ["إيميلات فاضلة النهاردة (حد Gmail)", String(quota)]
+      ]) +
+      ((r.mail_error_samples || []).length ? note_("آخر أخطاء الإيميل", r.mail_error_samples.join(" | "), "warn") : "");
+    toAdmin_((tone === "danger" ? "🔴 " : tone === "warn" ? "🟠 " : "🟢 ") + title + " - " + BRAND,
+      layout_(tone, title, "ملخص آخر 24 ساعة على المنصة:", body, [{ label: "فتح لوحة الأدمن", href: adminLink_(d) }]));
   }
 };
+
+//-----------------------------------------------------
+// نسخة احتياطية أسبوعية على Google Drive
+// شغّل installBackupTrigger مرة واحدة من المحرر (هيطلب إذن Drive)، وبعدها بتشتغل لوحدها كل جمعة.
+//-----------------------------------------------------
+const BACKUP_FOLDER = "MH-Backups";
+const BACKUP_KEEP = 8;   // آخر 8 نسخ (شهرين)
+const BACKUP_TABLES = ["profiles", "orders", "subscriptions", "lessons", "lesson_media", "pdf_files", "plans", "registrations",
+  "grades", "settings", "site_content", "site_items", "lesson_views"];
+
+function sbGet_(path) {
+  const base = prop_("SUPABASE_URL"), key = prop_("SERVICE_KEY");
+  const headers = key.indexOf("sb_") === 0 ? { apikey: key } : { Authorization: "Bearer " + key, apikey: key };
+  const r = UrlFetchApp.fetch(base + path, { headers: headers, muteHttpExceptions: true });
+  if (r.getResponseCode() !== 200) throw new Error(path + " → " + r.getResponseCode() + " " + r.getContentText().slice(0, 200));
+  return JSON.parse(r.getContentText());
+}
+// كل الصفوف (Supabase بيرجّع 1000 صف بالكتير في المرة)
+function sbAll_(table) {
+  const out = [];
+  for (let off = 0; ; off += 1000) {
+    const page = sbGet_("/rest/v1/" + table + "?select=*&limit=1000&offset=" + off);
+    out.push.apply(out, page);
+    if (page.length < 1000) return out;
+  }
+}
+function toCsv_(rows) {
+  if (!rows.length) return "";
+  const cols = Object.keys(rows[0]);
+  const cell = function (v) {
+    if (v === null || v === undefined) return "";
+    const s = typeof v === "object" ? JSON.stringify(v) : String(v);
+    return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  };
+  // BOM عشان Excel يفتح العربي صح
+  return "﻿" + [cols.join(",")].concat(rows.map(function (r) { return cols.map(function (c) { return cell(r[c]); }).join(","); })).join("\r\n");
+}
+
+function weeklyBackup() {
+  const it = DriveApp.getFoldersByName(BACKUP_FOLDER);
+  const root = it.hasNext() ? it.next() : DriveApp.createFolder(BACKUP_FOLDER);
+  const stamp = Utilities.formatDate(new Date(), "Africa/Cairo", "yyyy-MM-dd_HHmm");
+  const folder = root.createFolder(stamp);
+  const summary = [], errors = [];
+  BACKUP_TABLES.concat(["auth_users"]).forEach(function (t) {
+    try {
+      const rows = t === "auth_users" ? sbGet_("/rest/v1/rpc/backup_users") : sbAll_(t);
+      folder.createFile(t + ".csv", toCsv_(rows), MimeType.CSV);
+      summary.push([t, rows.length + " صف"]);
+    } catch (e) { errors.push(t + ": " + e.message); }
+  });
+  // امسح النسخ الأقدم من آخر BACKUP_KEEP (بتروح سلة Drive)
+  const all = [];
+  const subs = root.getFolders();
+  while (subs.hasNext()) all.push(subs.next());
+  all.sort(function (a, b) { return a.getName() < b.getName() ? 1 : -1; });
+  all.slice(BACKUP_KEEP).forEach(function (f) { f.setTrashed(true); });
+  toAdmin_((errors.length ? "🟠 " : "💾 ") + "النسخة الاحتياطية الأسبوعية - " + BRAND,
+    layout_(errors.length ? "warn" : "success", errors.length ? "النسخة الاحتياطية خلصت بأخطاء" : "تم حفظ النسخة الاحتياطية",
+      "اتحفظت نسخة من بيانات المنصة في Google Drive ← فولدر <strong>" + BACKUP_FOLDER + "/" + esc_(stamp) + "</strong>.",
+      rows_(summary) + (errors.length ? note_("جداول ما اتحفظتش", errors.join(" | "), "danger") : ""),
+      [{ label: "فتح الفولدر", href: folder.getUrl() }]));
+}
+
+function installBackupTrigger() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === "weeklyBackup") ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger("weeklyBackup").timeBased().onWeekDay(ScriptApp.WeekDay.FRIDAY).atHour(6).inTimezone("Africa/Cairo").create();
+}
 
 // اختبار سريع من داخل المحرر: شغّل testAdminMail وتأكد إن وصلك إيميل
 function testAdminMail() {
