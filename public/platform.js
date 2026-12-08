@@ -45,6 +45,8 @@
     return GRADES;
   }
   const PHONE_RE = /^01[0125][0-9]{8}$/;
+  // كيبورد الموبايل (خصوصًا العربي) ممكن يحط علامات اتجاه/مسافات مخفية في الإيميل؛ trim() مش بيشيلها و Supabase بيرفض الإيميل
+  const cleanEmail = (v) => String(v || '').normalize('NFKC').replace(/[\s\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '').toLowerCase();
   const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
   const fmtDate = (s) => { try { return new Date(s).toLocaleString('ar-EG-u-nu-latn', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } };
   const gradeLabel = (g) => (g === 'all' || !g ? 'كل الصفوف' : g);
@@ -61,8 +63,16 @@
     const m = String((err && (err.message || err.error_description)) || err || '');
     const code = err && err.code;
     if (/Invalid login credentials/i.test(m)) return 'الإيميل أو كلمة المرور غير صحيحة.';
+    // أخطاء إنشاء الحساب/إرسال الإيميل من Supabase (كانت بتظهر كخطأ عام)
+    if (/not authorized|email_address_not_authorized/i.test(m)) return 'تعذّر إرسال رسالة التأكيد لهذا الإيميل حاليًا. تواصل مع الإدارة.';
+    if (/Error sending (confirmation|recovery|magic link|invite|email)|sending .*email/i.test(m)) return 'تعذّر إرسال رسالة التأكيد الآن. حاول بعد قليل أو تواصل مع الإدارة.';
+    if (/Database error saving new user/i.test(m)) return 'تعذّر إنشاء الحساب. راجع بياناتك أو تواصل مع الإدارة.';
+    if (/signups? (not allowed|disabled)|signup_disabled/i.test(m)) return 'إنشاء الحسابات متوقف حاليًا. تواصل مع الإدارة.';
     if (/already registered|already been registered/i.test(m)) return 'هذا الإيميل مسجّل بالفعل. سجّل دخول بدلًا من ذلك.';
-    if (/Password should be at least/i.test(m)) return 'كلمة المرور قصيرة. استخدم 8 أحرف على الأقل.';
+    if (/Unable to validate email address|email_address_invalid|Email address ".*" is invalid/i.test(m)) return 'الإيميل غير صحيح أو غير مقبول. اكتبه بشكل صحيح (مثال: name@gmail.com) أو جرّب إيميل تاني.';
+    if (/Signup requires a valid password/i.test(m)) return 'اكتب كلمة مرور صحيحة (8 أحرف على الأقل).';
+    if (/Password should be at least|weak_password|Password is known to be weak|weak password/i.test(m)) return 'كلمة المرور ضعيفة أو قصيرة. استخدم 8 أحرف على الأقل (حروف وأرقام).';
+    if (code === 'validation_failed') return 'بيانات التسجيل غير صالحة. راجع الإيميل وكلمة المرور وحاول مرة تانية.';
     if (/rate limit|too many|security purposes/i.test(m)) return 'محاولات كثيرة. انتظر قليلًا ثم حاول مرة أخرى.';
     if (/Email not confirmed/i.test(m)) return 'لازم تأكد الإيميل أولًا من الرسالة اللي وصلتك.';
     if (code === '23505' || /duplicate key/i.test(m)) return 'عندك طلب لهذا العنصر بالفعل.';
@@ -70,7 +80,10 @@
     if (/row-level security|permission denied/i.test(m)) return 'ليس لديك صلاحية لهذه العملية.';
     if (/Failed to fetch|NetworkError|network|Load failed/i.test(m)) return 'مشكلة في الاتصال بالإنترنت. حاول مرة أخرى.';
     if (/[\u0600-\u06FF]/.test(m)) return m; // رسائل عربية صادرة من قاعدة البيانات
-    return 'حدث خطأ غير متوقع. حاول مرة أخرى.';
+    try { console.error('[MH] unmapped error:', m, code || ''); } catch (e) { /* تجاهل */ }
+    // نضيف كود الخطأ الفني بين قوسين عشان لو الطالب صوّر الشاشة نعرف السبب الحقيقي
+    const hint = String(code || m).replace(/\s+/g, ' ').trim().slice(0, 70);
+    return 'حدث خطأ غير متوقع. حاول مرة أخرى.' + (hint ? ` (${hint})` : '');
   }
 
   function openModal({ title, body, wide, onClose }) {
@@ -228,5 +241,5 @@
   }
 
   window.MH = { sb, $, $$, h, toast, openModal, friendlyError, getUser, getProfile, requireUser, loadSettings, renderHeader, passwordModal,
-    normalizeVideo, detectProvider, embedUrl, buildPlayer, GRADES, GRADE_INFO, loadGrades, PHONE_RE, uuid, fmtDate, gradeLabel, CFG };
+    normalizeVideo, detectProvider, embedUrl, buildPlayer, GRADES, GRADE_INFO, loadGrades, PHONE_RE, cleanEmail, uuid, fmtDate, gradeLabel, CFG };
 })();

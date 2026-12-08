@@ -1,6 +1,6 @@
 (async function () {
   'use strict';
-  const { sb, $, $$, friendlyError, PHONE_RE } = window.MH || {};
+  const { sb, $, $$, friendlyError, PHONE_RE, cleanEmail } = window.MH || {};
   const M_CFG = () => (window.MH || {}).CFG;
   if (!sb) return;
   { const gs = $('#suGrade');   // قايمة الصفوف الحقيقية بدل الصفين الثابتين
@@ -31,7 +31,7 @@
   $('#toForgot').addEventListener('click', () => show('forgot'));
   $('#backLogin').addEventListener('click', () => show('login'));
   if (!OTP) $('#otpLinkWrap').hidden = true;   // خيار الكود بيشتغل بس بعد ما الأدمن يفعّل SMTP مخصص
-  $('#toOtp').addEventListener('click', () => { const e = $('#fgEmail').value.trim(); show('otp'); if (e) $('#otpEmail').value = e; });
+  $('#toOtp').addEventListener('click', () => { const e = cleanEmail($('#fgEmail').value); show('otp'); if (e) $('#otpEmail').value = e; });
   $('#backForgot').addEventListener('click', () => show('forgot'));
   if (new URLSearchParams(location.search).get('tab') === 'signup') show('signup');
 
@@ -52,7 +52,7 @@
   else { const { data } = await sb.auth.getSession(); if (data.session) { location.replace(nextPage()); return; } }
 
   forms.login.addEventListener('submit', (e) => { e.preventDefault(); busy(forms.login, async () => {
-    const email = $('#loginEmail').value.trim(), password = $('#loginPass').value;
+    const email = cleanEmail($('#loginEmail').value), password = $('#loginPass').value;
     if (!email || !password) return say('اكتب الإيميل وكلمة المرور.', 'err');
     const { error } = await sb.auth.signInWithPassword({ email, password });
     if (error) return say(friendlyError(error), 'err');
@@ -61,13 +61,14 @@
 
   forms.signup.addEventListener('submit', (e) => { e.preventDefault(); busy(forms.signup, async () => {
     const full_name = $('#suName').value.trim(), phone = $('#suPhone').value.trim(), grade = $('#suGrade').value, parent_phone = $('#suParent').value.trim();
-    const email = $('#suEmail').value.trim(), password = $('#suPass').value;
+    const email = cleanEmail($('#suEmail').value), password = $('#suPass').value;
     if (full_name.length < 3) return say('اكتب اسمك بالكامل (3 أحرف على الأقل).', 'err');
     if (!PHONE_RE.test(phone)) return say('رقم الموبايل غير صحيح (11 رقم يبدأ بـ 010 أو 011 أو 012 أو 015).', 'err');
     if (!grade) return say('اختر الصف الدراسي.', 'err');
     if (!parent_phone) return say('رقم ولي الأمر إجباري.', 'err');
     if (!PHONE_RE.test(parent_phone)) return say('رقم ولي الأمر غير صحيح (11 رقم يبدأ بـ 010 أو 011 أو 012 أو 015).', 'err');
-    if (!email) return say('اكتب الإيميل.', 'err');
+    if (!email) return say('الإيميل إجباري.', 'err');
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return say('الإيميل غير صحيح.', 'err');
     if (password.length < 8) return say('كلمة المرور لازم 8 أحرف على الأقل.', 'err');
     const { data, error } = await sb.auth.signUp({ email, password, options: { data: { full_name, phone, parent_phone, grade } } });
     if (error) return say(friendlyError(error), 'err');
@@ -76,7 +77,7 @@
   }); });
 
   forms.forgot.addEventListener('submit', (e) => { e.preventDefault(); busy(forms.forgot, async () => {
-    const email = $('#fgEmail').value.trim();
+    const email = cleanEmail($('#fgEmail').value);
     if (!email) return say('اكتب الإيميل.', 'err');
     // دايمًا نرجّع على /login.html بالظبط (مش مسار الصفحة الحالي) عشان يطابق Redirect URLs في Supabase
     const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + '/login.html' });
@@ -86,7 +87,7 @@
   }); });
 
   forms.otp.addEventListener('submit', (e) => { e.preventDefault(); busy(forms.otp, async () => {
-    const email = $('#otpEmail').value.trim(), token = $('#otpCode').value.replace(/\s/g, ''), password = $('#otpPass').value;
+    const email = cleanEmail($('#otpEmail').value), token = $('#otpCode').value.replace(/\s/g, ''), password = $('#otpPass').value;
     if (!email) return say('اكتب الإيميل.', 'err');
     if (!/^\d{6,10}$/.test(token)) return say('الكود أرقام فقط (6 إلى 10 أرقام).', 'err');
     if (password.length < 8) return say('كلمة المرور لازم 8 أحرف على الأقل.', 'err');
