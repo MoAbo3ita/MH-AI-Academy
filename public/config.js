@@ -9,7 +9,7 @@ window.MH_CONFIG = {
   // فعّلها (true) فقط بعد ما تعمل Custom SMTP في Supabase وتضيف {{ .Token }} لقالب Reset Password (الدليل: PLATFORM-README-AR.md)
   OTP_RESET: false,
   // الشات بوت (مساعد MH): فعّلها (true) بعد ما تضيف GEMINI_API_KEY في Supabase ← Edge Functions ← Secrets
-  CHAT_BOT: false
+  CHAT_BOT: true
 };
 
 // تطبيق الموبايل (PWA): تسجيل الـ Service Worker في كل الصفحات

@@ -107,23 +107,28 @@ Deno.serve(async (req) => {
   if (take !== true) return reply({ error: "limit" }, 429);
 
   const sorry = "معلش، مقدرش أساعد في ده. لو عندك سؤال عن الأكاديمية أنا موجود 🙂";
-  let r: Response;
-  try {
-    r = await fetch(`${GEMINI}/v1beta/models/${MODEL}:generateContent`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": env("GEMINI_API_KEY") },
-      signal: AbortSignal.timeout(25_000),
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: RULES + "\n\n# محتوى الموقع\n" + (await siteContext()) }] },
-        contents: messages.map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
-        generationConfig: { maxOutputTokens: 800, thinkingConfig: { thinkingLevel: "MINIMAL" } },
-      }),
-    });
-  } catch (e) {
-    console.error("chat fetch error", e);
-    return reply({ error: "failed" }, 502);
+  const payload = JSON.stringify({
+    systemInstruction: { parts: [{ text: RULES + "\n\n# محتوى الموقع\n" + (await siteContext()) }] },
+    contents: messages.map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
+    generationConfig: { maxOutputTokens: 800, thinkingConfig: { thinkingLevel: "MINIMAL" } },
+  });
+  let r: Response | null = null;
+  for (let attempt = 0; attempt < 2; attempt++) {   // النسخة المجانية بترجع 503 أحيانًا وقت الزحمة: نحاول مرة كمان
+    if (attempt) await new Promise((ok) => setTimeout(ok, 1500));
+    try {
+      r = await fetch(`${GEMINI}/v1beta/models/${MODEL}:generateContent`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": env("GEMINI_API_KEY") },
+        signal: AbortSignal.timeout(20_000),
+        body: payload,
+      });
+    } catch (e) {
+      console.error("chat fetch error", e);
+      r = null;
+    }
+    if (r && r.status !== 500 && r.status !== 503) break;
   }
-  if (r.status === 429) return reply({ error: "busy" }, 429);
+  if (!r || r.status === 429 || r.status === 500 || r.status === 503) return reply({ error: "busy" }, 429);
   const d = await r.json().catch(() => ({}));
   if (!r.ok) {
     const bad = r.status === 401 || r.status === 403 || JSON.stringify(d).includes("API_KEY_INVALID");
