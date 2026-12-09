@@ -9,3 +9,8 @@ window.MH_CONFIG = {
   // فعّلها (true) فقط بعد ما تعمل Custom SMTP في Supabase وتضيف {{ .Token }} لقالب Reset Password (الدليل: PLATFORM-README-AR.md)
   OTP_RESET: false
 };
+
+// تطبيق الموبايل (PWA): تسجيل الـ Service Worker في كل الصفحات
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => {}); });
+}

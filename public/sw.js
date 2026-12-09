@@ -1,0 +1,22 @@
+/* Service Worker — MH AI Academy
+   القاعدة: النت الأول دايمًا (network-first)، والنسخة المحفوظة بتستخدم بس لما النت يقطع.
+   كده أي تحديث على الموقع بيوصل للطالب علطول، ومفيش نسخة قديمة تفضل لازقة.
+   طلبات Supabase (بيانات وفيديوهات وملفات) عمرها ما بتتحفظ هنا. */
+const CACHE = 'mh-v1';
+const OFFLINE = '/offline.html';
+const PRECACHE = [OFFLINE, '/assets/app/icon-192.png', '/style.css', '/platform.css'];
+
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(PRECACHE)).then(() => self.skipWaiting()));
+});
+self.addEventListener('activate', (e) => {
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+});
+self.addEventListener('fetch', (e) => {
+  const req = e.request, url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== self.location.origin) return;   // Supabase وأي موقع تاني: المتصفح يتعامل عادي
+  e.respondWith(fetch(req).then((res) => {
+    if (res.ok && res.type === 'basic') { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
+    return res;
+  }).catch(async () => (await caches.match(req)) || (req.mode === 'navigate' ? caches.match(OFFLINE) : Response.error())));
+});
