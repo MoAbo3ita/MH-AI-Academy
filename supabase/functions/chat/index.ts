@@ -67,7 +67,7 @@ async function siteContext(): Promise<string> {
 
 const RULES = `إنت "مساعد MH"، المساعد الذكي لموقع MH AI Academy (منصة برمجة وذكاء اصطناعي لطلاب الثانوي في مصر، صاحبها مستر محمد هاني).
 - رد بالعامية المصرية، باختصار وود (من 1 لـ 5 سطور غالبًا)، ومن غير Markdown تقيل.
-- جاوب من "محتوى الموقع" اللي تحت بس. لو المعلومة مش موجودة فيه قول إنك مش متأكد، ووجّه الطالب يكلم المستر على واتساب.
+- جاوب من "محتوى الموقع" اللي تحت بس. لو المعلومة مش موجودة فيه قول إنك مش متأكد، ووجّه الطالب يكلم المستر على واتساب، واكتب في آخر ردك العلامة [[NA]] بالظبط (مش هتظهر للطالب).
 - لو فيه تعارض بين نص صفحة وبيانات لوحة التحكم، صدّق بيانات لوحة التحكم.
 - اكتب أرقام التليفون والواتساب بالشكل المصري اللي بيبدأ بـ 0 (زي 01555109204).
 - ماتخترعش أسعار ولا مواعيد ولا عروض ولا وعود.
@@ -139,5 +139,14 @@ Deno.serve(async (req) => {
   const c = d.candidates?.[0];
   if (d.promptFeedback?.blockReason || ["SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII"].includes(c?.finishReason)) return reply({ text: sorry });
   const text = (c?.content?.parts ?? []).filter((p: any) => !p.thought).map((p: any) => p.text ?? "").join("").trim();
-  return reply({ text: text || "معلش، ماقدرتش أرد دلوقتي. جرّب تاني أو كلّمنا واتساب." });
+  // البوت ماعرفش: نسجّل نص السؤال بس عشان المستر يضيف إجابته للأسئلة الشائعة
+  if (text.includes("[[NA]]")) {
+    await fetch(`${DB}/rest/v1/rpc/chat_gap`, {
+      method: "POST",
+      headers: { apikey: SERVICE, Authorization: `Bearer ${SERVICE}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ p_q: messages[messages.length - 1].content }),
+    }).catch((e) => console.error("chat_gap", e));
+  }
+  const clean = text.replaceAll("[[NA]]", "").trim();
+  return reply({ text: clean || "معلش، ماقدرتش أرد دلوقتي. جرّب تاني أو كلّمنا واتساب." });
 });

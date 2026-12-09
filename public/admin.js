@@ -464,6 +464,37 @@
     });
   }
 
+  /* =============== أسئلة الشات بوت ماعرفش يجاوبها =============== */
+  async function renderGaps() {
+    toolbar.replaceChildren(h('span', { class: 'pf-sub', style: 'margin:0', text: 'أسئلة سألها الزوار والبوت قال إنه مش متأكد. ضيف الإجابة للأسئلة الشائعة والبوت هيعرفها خلال 10 دقايق. بتتمسح لوحدها بعد 30 يوم.' }));
+    loading();
+    const { data, error } = await sb.from('chat_gaps').select('*').order('n', { ascending: false }).order('last_at', { ascending: false }).limit(200);
+    if (error) { fail(error); return empty('تعذّر تحميل الأسئلة. تأكد إنك شغّلت ملف 14_chat_gaps.sql.'); }
+    if (!data.length) return empty('مفيش أسئلة البوت ماعرفش يجاوبها ✅');
+    const drop = (g) => sb.from('chat_gaps').delete().eq('id', g.id);
+    content.replaceChildren(h('div', { class: 'pf-grid' }, data.map((g) => h('article', { class: 'pf-card glass-card' },
+      h('div', { class: 'pf-meta' }, h('span', { class: 'pf-badge info' }, g.n > 1 ? `اتسأل ${g.n} مرات` : 'مرة واحدة')),
+      h('h3', { text: g.question }), kv('آخر مرة', fmtDate(g.last_at)),
+      h('div', { class: 'pf-actions' },
+        h('button', { class: 'pf-btn sm', type: 'button', onclick: () => gapAnswer(g, drop) }, '➕ أضف للأسئلة الشائعة'),
+        h('button', { class: 'pf-btn danger sm', type: 'button', onclick: async () => { const r = await drop(g); if (r.error) return fail(r.error); toast('اتمسح'); render(); } }, 'تجاهل'))))));
+  }
+  function gapAnswer(g, drop) {
+    const title = h('textarea', { class: 'form-input', maxlength: '300', style: 'min-height:70px' }, g.question.slice(0, 300));
+    const body = h('textarea', { class: 'form-input', maxlength: '3000', style: 'min-height:120px', placeholder: 'اكتب الإجابة زي ما عاوز الطلاب يشوفوها' });
+    const msg = h('p', { class: 'pf-msg', role: 'alert' }), btn = h('button', { class: 'pf-btn', type: 'submit', style: 'width:100%' }, 'حفظ في الأسئلة الشائعة');
+    const form = h('form', { novalidate: true }, field('السؤال (عدّله لو حابب)', title), field('الإجابة', body), btn, msg);
+    const m = openModal({ title: 'إجابة سؤال للبوت', body: form, wide: true });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault(); msg.className = 'pf-msg err';
+      if (!title.value.trim() || !body.value.trim()) return (msg.textContent = 'اكتب السؤال والإجابة.');
+      btn.disabled = true;
+      const r = await sb.from('site_items').insert({ collection: 'faq', title: title.value.trim(), body: body.value.trim(), sort_order: 1000, is_visible: true });
+      if (r.error) { msg.textContent = friendlyError(r.error); btn.disabled = false; return; }
+      await drop(g); m.close(); toast('اتضافت للأسئلة الشائعة ✅'); render();
+    });
+  }
+
   /* =============== الإحصائيات (رسومات بسيطة من غير مكتبات) =============== */
   const bars = (rows, label, parts) => {
     const max = Math.max(1, ...rows.map((r) => parts.reduce((s, [k]) => s + (r[k] || 0), 0)));
@@ -757,7 +788,7 @@
   /* =============== التنقل =============== */
   function render() {
     $$('#tabs .pf-tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === tab));
-    ({ orders: renderOrders, subs: renderSubs, registrations: renderRegistrations, lessons: renderLessons, pdfs: renderPdfs, plans: renderPlans, grades: renderGrades, content: renderContent, students: renderStudents, homework: renderHomework, coupons: renderCoupons, stats: renderStats, settings: renderSettings })[tab]();
+    ({ orders: renderOrders, subs: renderSubs, registrations: renderRegistrations, lessons: renderLessons, pdfs: renderPdfs, plans: renderPlans, grades: renderGrades, content: renderContent, students: renderStudents, homework: renderHomework, coupons: renderCoupons, gaps: renderGaps, stats: renderStats, settings: renderSettings })[tab]();
   }
   $$('#tabs .pf-tab').forEach((t) => t.addEventListener('click', () => { tab = t.dataset.tab; render(); }));
   const catP = loadCatalog();                                                     // بالتوازي مع تحميل البروفايل
