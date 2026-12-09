@@ -31,6 +31,9 @@
     allLessons = l.data || []; lessons = allLessons.filter((x) => x.is_published); pdfs = (p.data || []).filter((x) => x.is_published); libPdfs = pdfs.filter((x) => !x.lesson_only); orders = o.data || []; settings = s || {};
     $('#subtitle').textContent = 'الحصص المجانية تفتح فورًا، والحصص المدفوعة تتفعّل بعد مراجعة الدفع.';
     renderSubBanner();
+    if (profile.role !== 'admin') sb.rpc('my_certificate').then(({ data }) => {   // خلّص كل حصص صفّه → زرار الشهادة
+      if (data && data.ok) $('#subBanner').append(h('div', { class: 'pf-note', style: 'border-color:rgba(74,222,128,.4)' }, '🎓 مبروك! خلّصت كل حصص صفّك. ', h('a', { class: 'pf-link', href: 'certificate.html', text: 'افتح شهادتك' })));
+    }, () => {});
   }
 
   /* ---------- منطق الوصول (العرض فقط — الحماية الحقيقية في قاعدة البيانات) ---------- */
@@ -131,6 +134,76 @@
     const { data, error } = await sb.from('lesson_media').select('*').eq('lesson_id', lesson.id).maybeSingle();
     if (error || !data) { holder.replaceChildren(h('p', { class: 'pf-empty', text: error ? friendlyError(error) : 'لا يوجد فيديو لهذه الحصة بعد.' })); return; }
     holder.replaceChildren(buildPlayer(data, profile), lesson.description ? h('p', { class: 'pf-sub', style: 'margin-top:1rem', text: lesson.description }) : null);
+    quizBox(lesson).then((b) => b && holder.append(b));
+    if ((lesson.homework || '').trim()) homeworkBox(lesson).then((b) => holder.append(b));
+  }
+
+  /* ---------- اختبار الحصة (اختياري — التصحيح على السيرفر) ---------- */
+  async function quizBox(lesson) {
+    const [{ data: qs }, { data: prev }] = await Promise.all([sb.rpc('lesson_quiz', { p_lesson: lesson.id }),
+      sb.from('quiz_attempts').select('score,total').eq('lesson_id', lesson.id).eq('user_id', user.id).order('created_at', { ascending: false }).limit(1)]);
+    if (!qs || !qs.length) return null;
+    const box = h('section', { class: 'glass-card', style: 'padding:1.2rem;margin-top:1.2rem' });
+    const form = h('form', { novalidate: true }, qs.map((q, i) => h('fieldset', { style: 'border:0;padding:0;margin:0 0 1rem', 'data-q': q.id },
+      h('legend', { style: 'font-weight:800;margin-bottom:.5rem', text: `${i + 1}. ${q.question}` }),
+      h('div', { class: 'pf-pay', style: 'flex-direction:column;align-items:stretch' }, q.options.map((o, k) => h('label', {}, h('input', { type: 'radio', name: 'q' + i, value: String(k) }), ' ' + o))))));
+    const msg = h('p', { class: 'pf-msg', role: 'alert' }), btn = h('button', { class: 'pf-btn', type: 'submit' }, 'سلّم الإجابات');
+    form.append(btn, msg);
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const answers = {};
+      $$('fieldset', form).forEach((fs) => { const c = $('input:checked', fs); if (c) answers[fs.dataset.q] = parseInt(c.value, 10); });
+      if (Object.keys(answers).length < qs.length && !confirm('في أسئلة لسه ما جاوبتش عليها. تسلّم كده؟')) return;
+      btn.disabled = true;
+      const { data, error } = await sb.rpc('submit_quiz', { p_lesson: lesson.id, p_answers: answers });
+      if (error) { btn.disabled = false; msg.className = 'pf-msg err'; msg.textContent = friendlyError(error); return; }
+      data.results.forEach((r) => {   // تلوين الإجابات: الصح أخضر، واختيارك الغلط أحمر
+        const fs = form.querySelector(`fieldset[data-q="${r.id}"]`); if (!fs) return;
+        $$('label', fs).forEach((l, k) => { l.style.borderColor = k === r.correct ? 'rgba(74,222,128,.8)' : k === r.chosen ? 'rgba(248,113,113,.8)' : ''; });
+        $$('input', fs).forEach((x) => { x.disabled = true; });
+      });
+      const pass = data.score * 2 >= data.total;
+      msg.className = 'pf-msg ' + (pass ? 'ok' : 'err');
+      msg.textContent = `نتيجتك: ${data.score} من ${data.total}` + (pass ? ' 👏' : ' — راجع الحصة وجرّب تاني');
+      btn.textContent = 'حل تاني'; btn.disabled = false; btn.type = 'button'; btn.onclick = () => quizBox(lesson).then((b) => b && box.replaceWith(b));
+    });
+    box.append(h('h3', { style: 'margin-bottom:.4rem;font-weight:900', text: '📝 اختبار الحصة' }),
+      h('p', { class: 'pf-sub', text: prev && prev[0] ? `آخر نتيجة ليك: ${prev[0].score} من ${prev[0].total}` : 'اختبار قصير اختياري. النتيجة بتظهر فورًا.' }), form);
+    return box;
+  }
+
+  /* ---------- الواجب ---------- */
+  async function homeworkBox(lesson) {
+    const { data: sub } = await sb.from('submissions').select('*').eq('lesson_id', lesson.id).eq('user_id', user.id).maybeSingle();
+    const box = h('section', { class: 'glass-card', style: 'padding:1.2rem;margin-top:1.2rem' },
+      h('h3', { style: 'margin-bottom:.4rem;font-weight:900', text: '📥 الواجب' }), h('p', { style: 'white-space:pre-line', text: lesson.homework }));
+    if (sub && sub.status === 'graded') {
+      box.append(h('div', { class: 'pf-note', style: 'border-color:rgba(74,222,128,.4)' }, `✅ اتصحح: ${sub.score} / 100`, sub.feedback ? h('br') : null, sub.feedback ? 'ملاحظة المدرس: ' + sub.feedback : null));
+      return box;
+    }
+    if (sub) box.append(h('p', { class: 'pf-badge pending', text: '⏳ سلّمت الواجب ومستني التصحيح (تقدر تبدّل الملف)' }));
+    const file = h('input', { class: 'form-input', type: 'file', accept: 'application/pdf,image/jpeg,image/png,image/webp' });
+    const note = h('input', { class: 'form-input', type: 'text', maxlength: '500', placeholder: 'ملاحظة للمدرس (اختياري)' });
+    const msg = h('p', { class: 'pf-msg', role: 'alert' }), btn = h('button', { class: 'pf-btn', type: 'submit' }, sub ? 'بدّل الملف' : 'سلّم الواجب');
+    const form = h('form', { novalidate: true }, h('div', { class: 'pf-field' }, h('label', { text: 'ملف الواجب' }), file, h('small', { text: 'PDF أو صورة، حتى 10MB.' })), h('div', { class: 'pf-field' }, note), btn, msg);
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault(); msg.className = 'pf-msg err';
+      const f = file.files[0];
+      if (!f) return (msg.textContent = 'اختار الملف الأول.');
+      const ext = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[f.type];
+      if (!ext) return (msg.textContent = 'الملف لازم يكون PDF أو صورة.');
+      if (f.size > 10 * 1024 * 1024) return (msg.textContent = 'حجم الملف أكبر من 10MB.');
+      btn.disabled = true; msg.className = 'pf-msg'; msg.textContent = 'جارٍ الرفع…';
+      const path = `${user.id}/${uuid()}.${ext}`;
+      const up = await sb.storage.from('homework').upload(path, f, { contentType: f.type, upsert: false });
+      if (up.error) { btn.disabled = false; msg.className = 'pf-msg err'; msg.textContent = friendlyError(up.error); return; }
+      const { data: old, error } = await sb.rpc('submit_homework', { p_lesson: lesson.id, p_path: path, p_note: note.value.trim() });
+      if (error) { await sb.storage.from('homework').remove([path]); btn.disabled = false; msg.className = 'pf-msg err'; msg.textContent = friendlyError(error); return; }
+      if (old) sb.storage.from('homework').remove([old]).then(() => {}, () => {});
+      box.replaceWith(await homeworkBox(lesson)); toast('تم تسليم الواجب ✅');
+    });
+    box.append(form);
+    return box;
   }
 
   /* ---------- فتح PDF بلينك مؤقت ---------- */

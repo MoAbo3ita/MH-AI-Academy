@@ -1,5 +1,5 @@
 //=====================================================
-// MH AI Academy — Mail Relay (Google Apps Script)  v3 (تقرير يومي + نسخة احتياطية أسبوعية)
+// MH AI Academy — Mail Relay (Google Apps Script)  v4 (تقرير يومي + نسخة احتياطية + تصحيح الواجبات)
 // Owner: Mohamed Hany
 // قاعدة البيانات (Supabase) تبعت "حدث" لهنا، والسكربت يبعت الإيميلات.
 // الإعدادات السرية في: Project Settings ← Script properties (مش في الكود):
@@ -21,7 +21,7 @@ function esc_(s) {
   });
 }
 function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
-function doGet() { return json_({ status: "success", message: "MH AI Academy Mail API Running v3" }); }
+function doGet() { return json_({ status: "success", message: "MH AI Academy Mail API Running v4" }); }
 
 function doPost(e) {
   try {
@@ -176,6 +176,15 @@ const HANDLERS = {
     send_(s.email, "بخصوص طلبك - " + BRAND, layout_("danger", "مقدرناش نقبل طلبك",
       "أهلًا <strong>" + esc_(s.name) + "</strong>، للأسف طلبك لـ <strong>" + esc_(itemsText_(d.items)) + "</strong> اترفض.",
       (d.order.note ? note_("السبب", d.order.note, "danger") : "") + "<p>تقدر تعيد المحاولة بعد المراجعة، أو تكلمنا على واتساب لو محتاج مساعدة.</p>",
+      [{ label: "الحصص والملفات", href: lessonsLink_(d) }]));
+  },
+
+  // الأدمن صحّح الواجب → للطالب
+  homework_graded: function (d) {
+    const s = d.student, w = d.homework;
+    send_(s.email, "✅ واجبك اتصحح - " + BRAND, layout_("success", "واجبك اتصحح",
+      "أهلًا <strong>" + esc_(s.name) + "</strong>، المدرس صحّح واجب حصة <strong>" + esc_(w.lesson) + "</strong>.",
+      big_("درجتك", w.score + " / 100", "success") + (w.feedback ? note_("ملاحظة المدرس", w.feedback, "success") : ""),
       [{ label: "الحصص والملفات", href: lessonsLink_(d) }]));
   },
 

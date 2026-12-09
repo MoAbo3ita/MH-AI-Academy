@@ -168,11 +168,13 @@
       h('div', { class: 'pf-meta' }, h('span', { class: 'pf-badge ' + (it.is_published ? 'ok' : 'off') }, it.is_published ? 'منشور' : 'مخفي'),
         h('span', { class: 'pf-badge ' + (a === 'free' ? 'free' : 'lock') }, a === 'free' ? 'مجاني' : a === 'subscribers' ? '⭐ للمشتركين فقط' : a === 'both' ? `⭐ مشتركين + شراء ${it.price_egp} ج` : `مدفوع ${it.price_egp} ج`), h('span', { class: 'pf-badge info' }, gradeLabel(it.grade)),
         type === 'lesson' && it.pdf_id ? h('span', { class: 'pf-badge ok' }, `📎 ملف ${(pdfs.find((p) => p.id === it.pdf_id) || {}).price_egp ?? ''} ج`) : null,
-        type === 'lesson' && it.pdf_id && it.bundle_price_egp != null ? h('span', { class: 'pf-badge ok' }, `📦 باقة ${it.bundle_price_egp} ج`) : null),
+        type === 'lesson' && it.pdf_id && it.bundle_price_egp != null ? h('span', { class: 'pf-badge ok' }, `📦 باقة ${it.bundle_price_egp} ج`) : null,
+        type === 'lesson' && it.homework ? h('span', { class: 'pf-badge info' }, '📥 فيها واجب') : null),
       h('h3', { text: it.title }), it.description ? h('p', { text: it.description }) : null,
       h('div', { class: 'pf-actions' },
         h('button', { class: 'pf-btn ghost sm', type: 'button', onclick: () => patch({ is_published: !it.is_published }) }, it.is_published ? 'إخفاء' : 'نشر'),
         h('button', { class: 'pf-btn ghost sm', type: 'button', onclick: () => type === 'lesson' ? lessonForm(it) : pdfForm(it) }, 'تعديل'),
+        type === 'lesson' ? h('button', { class: 'pf-btn ghost sm', type: 'button', onclick: () => quizEditor(it) }, '📝 الاختبار') : null,
         h('button', { class: 'pf-btn danger sm', type: 'button', onclick: () => removeItem(type, it) }, 'حذف')));
   }
   async function removeItem(type, it) {
@@ -221,6 +223,7 @@
     const hasFile = () => f.file.files.length > 0 || (f.pdf.value !== '__none' && (f.pdf.value !== '' || !!own || !!(it && it.pdf_id)));
     const syncB = () => { f.bundle.disabled = !hasFile() || !['paid', 'both'].includes(f.access.value); f.filePrice.disabled = !(f.file.files.length > 0 || (own && f.pdf.value === '')); };
     f.file.addEventListener('change', syncB); f.pdf.addEventListener('change', syncB); f.access.addEventListener('change', syncB); syncB();
+    f.hw = h('textarea', { class: 'form-input', maxlength: '2000', placeholder: 'مثال: حل تمارين صفحة 12 وارفع صورة الحل' }, it && it.homework ? it.homework : '');
     f.video.addEventListener('input', () => { const d = detectProvider(f.video.value); if (d) f.prov.value = d; });
     const msg = h('p', { class: 'pf-msg', role: 'alert' }), btn = h('button', { class: 'pf-btn', type: 'submit', style: 'width:100%' }, 'حفظ');
     const form = h('form', { novalidate: true },
@@ -230,6 +233,7 @@
       h('div', { class: 'pf-note', style: 'margin:.6rem 0' }, '📎 ملف الحصة: ارفع الـ PDF مع الحصة وحدد سعره. بيتباع من جوه الحصة بس (مش بيظهر في قسم «الملفات»). الطالب يختار: الحصة / الملف / الاتنين.'),
       h('div', { class: 'pf-row' }, field(own ? 'استبدال ملف الحصة (اختياري)' : 'ملف PDF للحصة (اختياري)', f.file, 'حتى 50MB'), field('سعر الملف (جنيه)', f.filePrice, 'بيتباع لوحده بالسعر ده')),
       h('div', { class: 'pf-row' }, field('أو اربط ملف جاهز من قسم الملفات', f.pdf), field('سعر الباقة (حصة + ملف)', f.bundle, 'اتركه فارغًا لو مفيش باقة. لازم يكون في ملف.')),
+      field('📥 الواجب (اختياري)', f.hw, 'لو كتبت واجب، الطالب هيقدر يرفع ملف الحل (PDF أو صورة) من جوه الحصة، وانت تصححه من تبويب «الواجبات».'),
       h('label', { class: 'pf-check' }, f.pub, 'منشورة (ظاهرة للطلاب)'), h('br'), btn, msg);
     if (it) sb.from('lesson_media').select('*').eq('lesson_id', it.id).maybeSingle().then(({ data }) => { if (data) f.prov.value = data.provider; });
     const m = openModal({ title: it ? 'تعديل حصة' : 'حصة جديدة', body: form, wide: true });
@@ -245,6 +249,7 @@
       if ((file || keepOwn) && !(parseInt(f.filePrice.value, 10) >= 0)) return (msg.textContent = 'اكتب سعر الملف.');
       const hasB = hasFile() && f.bundle.value !== '' && !f.bundle.disabled;
       const row = { ...rowFrom(f, title), duration_minutes: f.dur.value ? numberOr(f.dur.value, null) : null, bundle_price_egp: hasB ? numberOr(f.bundle.value, null) : null };
+      if (f.hw.value.trim() || (it && it.homework)) row.homework = f.hw.value.trim() || null;   // بنبعته بس لو فيه واجب (عشان الحفظ يشتغل حتى قبل تشغيل ملف 11)
       btn.disabled = true; msg.className = 'pf-msg'; msg.textContent = file ? 'جارٍ رفع الملف…' : 'جارٍ الحفظ…';
       let newPath = null, newPdfId = null, oldOwnPath = null;
       try {
@@ -311,6 +316,103 @@
     });
   }
 
+  /* =============== اختبار الحصة (أسئلة اختيار من متعدد) =============== */
+  async function quizEditor(lesson) {
+    const list = h('div', {}, h('p', { class: 'pf-loading', text: 'جارٍ التحميل…' }));
+    const m = openModal({ title: '📝 اختبار: ' + lesson.title, body: h('div', {}, h('p', { class: 'pf-sub', text: 'الاختبار اختياري للطالب ومش بيقفل الحصة اللي بعدها. التصحيح على السيرفر والإجابة الصح مش بتوصل للطالب قبل ما يسلّم.' }), list), wide: true });
+    const draw = async () => {
+      const { data, error } = await sb.from('quiz_questions').select('*').eq('lesson_id', lesson.id).order('sort_order').order('created_at');
+      if (error) return list.replaceChildren(h('p', { class: 'pf-empty', text: friendlyError(error) }));
+      list.replaceChildren(
+        ...data.map((q, i) => h('div', { class: 'glass-card', style: 'padding:1rem;margin-bottom:.8rem' },
+          h('strong', { text: `${i + 1}. ${q.question}` }),
+          h('ol', { style: 'margin:.5rem 1.5rem' }, q.options.map((o, k) => h('li', { style: k === q.correct ? 'color:#4ade80;font-weight:800' : '', text: o + (k === q.correct ? ' ✓' : '') }))),
+          h('div', { class: 'pf-actions' },
+            h('button', { class: 'pf-btn ghost sm', type: 'button', onclick: () => qForm(q) }, 'تعديل'),
+            h('button', { class: 'pf-btn danger sm', type: 'button', onclick: async () => { if (!confirm('حذف السؤال؟')) return; const r = await sb.from('quiz_questions').delete().eq('id', q.id); if (r.error) return fail(r.error); draw(); } }, 'حذف')))),
+        data.length ? null : h('p', { class: 'pf-empty', text: 'مفيش أسئلة لسه. الحصة من غير اختبار.' }),
+        h('button', { class: 'pf-btn', type: 'button', onclick: () => qForm(null, data.length) }, '＋ سؤال جديد'));
+    };
+    const qForm = (q, count) => {
+      const question = h('textarea', { class: 'form-input', maxlength: '1000', style: 'min-height:70px' }, q ? q.question : '');
+      const opts = h('textarea', { class: 'form-input', style: 'min-height:110px', placeholder: 'اختيار في كل سطر (من 2 لـ 6)' }, q ? q.options.join('\n') : '');
+      const correct = h('input', { class: 'form-input', type: 'number', min: '1', max: '6', value: q ? q.correct + 1 : 1 });
+      const msg = h('p', { class: 'pf-msg', role: 'alert' }), btn = h('button', { class: 'pf-btn', type: 'submit', style: 'width:100%' }, 'حفظ');
+      const form = h('form', { novalidate: true }, field('السؤال', question), field('الاختيارات', opts, 'كل اختيار في سطر لوحده.'), field('رقم الإجابة الصح', correct, '1 = أول سطر'), btn, msg);
+      const fm = openModal({ title: q ? 'تعديل سؤال' : 'سؤال جديد', body: form });
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault(); msg.className = 'pf-msg err';
+        const options = opts.value.split('\n').map((x) => x.trim()).filter(Boolean), c = parseInt(correct.value, 10) - 1;
+        if (question.value.trim().length < 2) return (msg.textContent = 'اكتب السؤال.');
+        if (options.length < 2 || options.length > 6) return (msg.textContent = 'الاختيارات لازم من 2 لـ 6.');
+        if (!(c >= 0 && c < options.length)) return (msg.textContent = `رقم الإجابة الصح لازم من 1 لـ ${options.length}.`);
+        btn.disabled = true;
+        const row = { lesson_id: lesson.id, question: question.value.trim(), options, correct: c };
+        const r = q ? await sb.from('quiz_questions').update(row).eq('id', q.id) : await sb.from('quiz_questions').insert({ ...row, sort_order: (count + 1) * 10 });
+        if (r.error) { btn.disabled = false; msg.textContent = friendlyError(r.error); return; }
+        fm.close(); draw();
+      });
+    };
+    draw();
+    return m;
+  }
+
+  /* =============== الواجبات =============== */
+  let hwFilter = 'submitted';
+  async function renderHomework() {
+    toolbar.replaceChildren(...chips([['submitted', 'مستني تصحيح'], ['graded', 'متصحح'], ['all', 'الكل']], hwFilter, (k) => { hwFilter = k; render(); }));
+    loading();
+    let q = sb.from('submissions').select('*').order('created_at', { ascending: false }).limit(300);
+    if (hwFilter !== 'all') q = q.eq('status', hwFilter);
+    const { data, error } = await q;
+    if (error) { fail(error); return empty('تعذّر تحميل الواجبات. تأكد إنك شغّلت ملف 11_learning.sql.'); }
+    if (!data.length) return empty('مفيش واجبات في القايمة دي.');
+    const P = await profilesFor(data.map((x) => x.user_id));
+    content.replaceChildren(h('div', { class: 'pf-grid' }, data.map((s) => {
+      const p = P[s.user_id] || {}, l = lessons.find((x) => x.id === s.lesson_id) || {};
+      return h('article', { class: 'pf-card glass-card pf-order' },
+        h('div', { class: 'pf-meta' }, h('span', { class: 'pf-badge ' + (s.status === 'graded' ? 'approved' : 'pending') }, s.status === 'graded' ? `متصحح ${s.score}/100` : 'مستني تصحيح ⏳')),
+        h('h3', { text: l.title || '(حصة محذوفة)' }), kv('الطالب', p.full_name || '—'), kv('الصف', p.grade || '—'), kv('التسليم', fmtDate(s.created_at)),
+        s.note ? kv('ملاحظة الطالب', s.note) : null, s.feedback ? kv('ملاحظتك', s.feedback) : null,
+        h('div', { class: 'pf-actions' },
+          h('button', { class: 'pf-btn ghost sm', type: 'button', onclick: async () => {
+            const win = window.open('', '_blank');
+            const r = await sb.storage.from('homework').createSignedUrl(s.file_path, 300);
+            if (r.error || !r.data) { if (win) win.close(); return fail(r.error || 'تعذّر فتح الملف'); }
+            if (win) { win.opener = null; win.location.href = r.data.signedUrl; } else location.href = r.data.signedUrl; } }, '📄 فتح الملف'),
+          h('button', { class: 'pf-btn ok sm', type: 'button', onclick: () => gradeForm2(s, p) }, s.status === 'graded' ? 'تعديل الدرجة' : '✓ صحّح')));
+    })));
+  }
+  function gradeForm2(s, p) {
+    const score = h('input', { class: 'form-input', type: 'number', min: '0', max: '100', value: s.score != null ? s.score : '' });
+    const fb = h('textarea', { class: 'form-input', maxlength: '1000' }, s.feedback || '');
+    const msg = h('p', { class: 'pf-msg', role: 'alert' }), btn = h('button', { class: 'pf-btn', type: 'submit', style: 'width:100%' }, 'حفظ وإبلاغ الطالب');
+    const form = h('form', { novalidate: true }, field('الدرجة (من 100)', score), field('ملاحظة للطالب (اختياري)', fb), btn, msg);
+    const m = openModal({ title: 'تصحيح واجب: ' + (p.full_name || ''), body: form });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault(); msg.className = 'pf-msg err';
+      const n = parseInt(score.value, 10); if (!(n >= 0 && n <= 100)) return (msg.textContent = 'الدرجة لازم من 0 لـ 100.');
+      btn.disabled = true;
+      const r = await sb.rpc('grade_homework', { p_id: s.id, p_score: n, p_feedback: fb.value.trim() });
+      if (r.error) { btn.disabled = false; msg.textContent = friendlyError(r.error); return; }
+      m.close(); toast('تم التصحيح ✅ ووصل للطالب إيميل'); render();
+    });
+  }
+
+  /* =============== تقرير ولي الأمر (رسالة واتساب جاهزة) =============== */
+  async function parentReport(p) {
+    if (!p.parent_phone) return toast('مفيش رقم ولي أمر للطالب ده', 'err');
+    const win = window.open('', '_blank');   // نفتحها فورًا عشان المتصفح ما يحظرهاش بعد الانتظار
+    const { data: r, error } = await sb.rpc('student_report', { p_user: p.id });
+    if (error) { if (win) win.close(); return fail(error); }
+    const lines = [`السلام عليكم، ده تقرير متابعة ${r.name} من MH AI Academy:`, `📺 الحصص: شاف ${r.watched} من ${r.total} حصة`];
+    if (r.quizzes.length) lines.push('📝 الاختبارات:', ...r.quizzes.map((q) => `• ${q.lesson}: ${q.score} من ${q.total}`));
+    if (r.homework.length) lines.push('📥 الواجبات:', ...r.homework.map((x) => `• ${x.lesson}: ${x.status === 'graded' ? x.score + ' / 100' : 'اتسلّم ومستني التصحيح'}`));
+    if (r.homework_missing) lines.push(`⚠️ في ${r.homework_missing} واجب لسه ما اتسلّمش`);
+    const url = 'https://wa.me/2' + r.parent_phone + '?text=' + encodeURIComponent(lines.join('\n'));
+    if (win) { win.opener = null; win.location.href = url; } else location.href = url;
+  }
+
   /* =============== الطلاب =============== */
   async function renderStudents() {
     toolbar.replaceChildren(); loading();
@@ -330,6 +432,7 @@
           h('td', {}, active ? h('span', { class: 'pf-badge ok', text: 'حتى ' + new Date(p.subscribed_until).toLocaleDateString('ar-EG-u-nu-latn') }) : h('span', { class: 'pf-badge off', text: 'غير مشترك' })),
           h('td', {}, progress[p.id] ? h('span', { class: 'pf-badge info', text: `شاهد ${progress[p.id].watched} من ${progress[p.id].total} حصة` }) : h('span', { class: 'pf-badge off', text: '—' })),
           h('td', {}, h('div', { class: 'pf-actions', style: 'padding:0;margin:0' },
+            p.parent_phone ? h('button', { class: 'pf-btn ghost sm', type: 'button', onclick: () => parentReport(p) }, '📲 تقرير ولي الأمر') : null,
             h('button', { class: 'pf-btn ghost sm', type: 'button', onclick: () => { const m = parseInt(prompt('عدد شهور الاشتراك اللي هتضيفها:', '1'), 10); if (!Number.isFinite(m)) return; if (m < 1 || m > 12) return toast('عدد الشهور بين 1 و 12', 'err'); subRpc('grant_subscription', { p_user: p.id, p_months: m }, 'تم تمديد الاشتراك ✅'); } }, '＋ اشتراك'),
             active ? h('button', { class: 'pf-btn danger sm', type: 'button', onclick: () => { const why = prompt(`سبب إلغاء اشتراك "${p.full_name}" (هيوصله على الإيميل):`, ''); if (why === null) return; subRpc('revoke_subscription', { p_user: p.id, p_reason: why.trim() }, 'تم إلغاء الاشتراك وإبلاغ الطالب'); } }, 'إلغاء') : null)));
       }));
@@ -577,7 +680,7 @@
   /* =============== التنقل =============== */
   function render() {
     $$('#tabs .pf-tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === tab));
-    ({ orders: renderOrders, subs: renderSubs, registrations: renderRegistrations, lessons: renderLessons, pdfs: renderPdfs, plans: renderPlans, grades: renderGrades, content: renderContent, students: renderStudents, settings: renderSettings })[tab]();
+    ({ orders: renderOrders, subs: renderSubs, registrations: renderRegistrations, lessons: renderLessons, pdfs: renderPdfs, plans: renderPlans, grades: renderGrades, content: renderContent, students: renderStudents, homework: renderHomework, settings: renderSettings })[tab]();
   }
   $$('#tabs .pf-tab').forEach((t) => t.addEventListener('click', () => { tab = t.dataset.tab; render(); }));
   const catP = loadCatalog();                                                     // بالتوازي مع تحميل البروفايل
