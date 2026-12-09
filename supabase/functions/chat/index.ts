@@ -1,15 +1,15 @@
 // MH AI Academy — شات بوت الموقع (Supabase Edge Function: chat)
 // بيرد على أسئلة الزوار من محتوى الموقع بس (الصفحات + الأسعار والأسئلة من لوحة التحكم)، بالعامية المصرية.
 // الأسرار في Supabase ← Edge Functions ← Secrets (مش في الكود):
-//   ANTHROPIC_API_KEY  = مفتاح Claude من console.anthropic.com
-// اختياري: CHAT_MODEL (الافتراضي claude-haiku-5-5)، SITE_URL، CHAT_PER_VISITOR (25)، CHAT_PER_DAY (1500)
-import Anthropic from "npm:@anthropic-ai/sdk@^1.18.0";
+//   GEMINI_API_KEY  = مفتاح Google Gemini من aistudio.google.com (فيه نسخة مجانية)
+// اختياري: CHAT_MODEL (الافتراضي gemini-3.5-flash-lite)، SITE_URL، CHAT_PER_VISITOR (25)، CHAT_PER_DAY (1500)
 
 const env = (k: string, d = "") => Deno.env.get(k) ?? d;
 const SITE = env("SITE_URL", "https://mh-ai-academy.vercel.app").replace(/\/$/, "");
 const DB = env("SUPABASE_URL");
 const SERVICE = env("SUPABASE_SERVICE_ROLE_KEY");
-const MODEL = env("CHAT_MODEL", "claude-haiku-5-5");
+const MODEL = env("CHAT_MODEL", "gemini-3.5-flash-lite");   // thinkingLevel تحت بيشتغل مع Gemini 3 وأحدث بس
+const GEMINI = env("GEMINI_URL", "https://generativelanguage.googleapis.com");
 const PER_VISITOR = Number(env("CHAT_PER_VISITOR", "25"));
 const PER_DAY = Number(env("CHAT_PER_DAY", "1500"));
 const PAGES = ["index", "features", "curriculum", "pricing", "faq", "notebooks"];
@@ -90,7 +90,7 @@ export function cleanMessages(raw: unknown): Msg[] | null {
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return reply({ error: "method" }, 405);
-  if (!env("ANTHROPIC_API_KEY") || !SERVICE) return reply({ error: "not_configured" }, 503);
+  if (!env("GEMINI_API_KEY") || !SERVICE) return reply({ error: "not_configured" }, 503);
 
   let body: any;
   try { body = await req.json(); } catch { return reply({ error: "bad_json" }, 400); }
@@ -106,25 +106,32 @@ Deno.serve(async (req) => {
   }).then((r) => (r.ok ? r.json() : false)).catch(() => false);
   if (take !== true) return reply({ error: "limit" }, 429);
 
+  const sorry = "معلش، مقدرش أساعد في ده. لو عندك سؤال عن الأكاديمية أنا موجود 🙂";
+  let r: Response;
   try {
-    const client = new Anthropic();
-    const res = await client.messages.create({
-      model: MODEL,
-      max_tokens: 1500,
-      output_config: { effort: "low" },
-      system: [
-        { type: "text", text: RULES },
-        { type: "text", text: "# محتوى الموقع\n" + (await siteContext()), cache_control: { type: "ephemeral" } },
-      ],
-      messages,
+    r = await fetch(`${GEMINI}/v1beta/models/${MODEL}:generateContent`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": env("GEMINI_API_KEY") },
+      signal: AbortSignal.timeout(25_000),
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: RULES + "\n\n# محتوى الموقع\n" + (await siteContext()) }] },
+        contents: messages.map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
+        generationConfig: { maxOutputTokens: 800, thinkingConfig: { thinkingLevel: "MINIMAL" } },
+      }),
     });
-    if (res.stop_reason === "refusal") return reply({ text: "معلش، مقدرش أساعد في ده. لو عندك سؤال عن الأكاديمية أنا موجود 🙂" });
-    const text = res.content.map((b) => (b.type === "text" ? b.text : "")).join("").trim();
-    return reply({ text: text || "معلش، ماقدرتش أرد دلوقتي. جرّب تاني أو كلّمنا واتساب." });
   } catch (e) {
-    if (e instanceof Anthropic.RateLimitError) return reply({ error: "busy" }, 429);
-    if (e instanceof Anthropic.AuthenticationError) return reply({ error: "not_configured" }, 503);
-    console.error("chat error", e instanceof Anthropic.APIError ? `${e.status} ${e.message}` : e);
+    console.error("chat fetch error", e);
     return reply({ error: "failed" }, 502);
   }
+  if (r.status === 429) return reply({ error: "busy" }, 429);
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const bad = r.status === 401 || r.status === 403 || JSON.stringify(d).includes("API_KEY_INVALID");
+    console.error("chat gemini error", r.status, d?.error?.message);
+    return reply({ error: bad ? "not_configured" : "failed" }, bad ? 503 : 502);
+  }
+  const c = d.candidates?.[0];
+  if (d.promptFeedback?.blockReason || ["SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII"].includes(c?.finishReason)) return reply({ text: sorry });
+  const text = (c?.content?.parts ?? []).filter((p: any) => !p.thought).map((p: any) => p.text ?? "").join("").trim();
+  return reply({ text: text || "معلش، ماقدرتش أرد دلوقتي. جرّب تاني أو كلّمنا واتساب." });
 });
