@@ -12,6 +12,7 @@ create table if not exists private.chat_usage (
   n    integer not null default 0,
   primary key (day, who)
 );
+alter table private.chat_usage enable row level security;   -- مفيش سياسات = محدش يوصله غير chat_take
 
 create or replace function public.chat_take(p_who text, p_per_visitor int, p_per_day int)
 returns boolean language plpgsql security definer set search_path = '' as $$
