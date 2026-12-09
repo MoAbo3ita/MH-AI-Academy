@@ -240,6 +240,32 @@
     return wrap;
   }
 
-  window.MH = { sb, $, $$, h, toast, openModal, friendlyError, getUser, getProfile, requireUser, loadSettings, renderHeader, passwordModal,
+  // خانة كود الخصم: «تطبيق» بيعرض السعر الجديد من السيرفر، والسيرفر بيحسب السعر النهائي تاني وقت الطلب
+  function couponField(target, getPrice) {
+    const input = h('input', { class: 'form-input', type: 'text', maxlength: '30', dir: 'ltr', placeholder: 'لو معاك كود (مثال: OFF20)', style: 'text-transform:uppercase' });
+    const out = h('small', { role: 'status' });
+    const apply = h('button', { class: 'pf-btn ghost sm', type: 'button', onclick: async () => {
+      const code = input.value.trim(); if (!code) { out.textContent = ''; return; }
+      apply.disabled = true;
+      const { data, error } = await sb.rpc('check_coupon', { p_code: code, p_target: target, p_price: getPrice() });
+      apply.disabled = false;
+      out.style.color = error ? '#f87171' : '#4ade80';
+      out.textContent = error ? friendlyError(error) : `✅ الخصم ${data.discount} ج — المطلوب تحويله: ${data.final} جنيه`;
+    } }, 'تطبيق');
+    input.addEventListener('input', () => { out.textContent = ''; });
+    const el = h('div', { class: 'pf-field' }, h('label', { text: 'كود خصم' }), h('div', { style: 'display:flex;gap:.5rem' }, input, apply), out);
+    return { el, code: () => input.value.trim().toUpperCase() || null, reset: () => { out.textContent = ''; } };
+  }
+
+  // معرّف ثابت للجهاز ده (لتنبيه الأدمن لو الحساب اتفتح من أجهزة كتير — مفيش منع)
+  function touchDevice() {
+    try {
+      let id = localStorage.getItem('mh_device'); if (!id) { id = uuid(); localStorage.setItem('mh_device', id); }
+      if (sessionStorage.getItem('mh_device_sent')) return; sessionStorage.setItem('mh_device_sent', '1');
+      sb.rpc('touch_device', { p_device: id, p_ua: navigator.userAgent.slice(0, 200) }).then(() => {}, () => {});
+    } catch (e) { /* التخزين مقفول: مش مهم */ }
+  }
+
+  window.MH = { sb, couponField, touchDevice, $, $$, h, toast, openModal, friendlyError, getUser, getProfile, requireUser, loadSettings, renderHeader, passwordModal,
     normalizeVideo, detectProvider, embedUrl, buildPlayer, GRADES, GRADE_INFO, loadGrades, PHONE_RE, cleanEmail, uuid, fmtDate, gradeLabel, CFG };
 })();

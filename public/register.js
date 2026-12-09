@@ -139,12 +139,14 @@
     const rI = h('label', {}, h('input', { type: 'radio', name: 'method', value: 'instapay', checked: true, onchange: () => { method = 'instapay'; } }), 'إنستا باي', h('span', { class: 'pf-num', text: numbers.instapay }));
     const rW = h('label', {}, h('input', { type: 'radio', name: 'method', value: 'wepay', onchange: () => { method = 'wepay'; } }), 'WE Pay', h('span', { class: 'pf-num', text: numbers.wepay }));
     const copy = h('button', { class: 'pf-btn ghost sm', type: 'button', onclick: async () => { try { await navigator.clipboard.writeText(numbers[method]); toast('تم نسخ الرقم'); } catch (e) { toast(numbers[method]); } } }, 'نسخ رقم الدفع');
+    const coupon = M.couponField('subscription', () => (PLANS.find((p) => p.id === planId) || {}).price_egp || 0);
+    planBox.addEventListener('change', coupon.reset); grade.addEventListener('change', coupon.reset);
     const msg = h('p', { class: 'pf-msg', role: 'alert' });
     const btn = h('button', { class: 'pf-btn', type: 'submit', style: 'width:100%' }, 'إرسال طلب الاشتراك');
     const form = h('form', { novalidate: true },
       field('الصف', grade), h('div', { class: 'pf-field' }, h('label', { text: 'اختر الخطة' }), planBox),
       h('div', { class: 'pf-note' }, 'قيمة الخطة المختارة: ', amount, '. حوّل المبلغ على أحد الأرقام ثم ارفع صورة الإيصال، وهنفعّل اشتراكك بعد مراجعة الدفع.'),
-      field('رقم ولي الأمر (إجباري)', parent),
+      field('رقم ولي الأمر (إجباري)', parent), coupon.el,
       h('div', { class: 'pf-pay' }, rI, rW), h('div', { style: 'margin-bottom:1rem' }, copy),
       field('رقم الموبايل اللي حوّلت منه', sender), field('رقم العملية (اختياري)', ref),
       field('صورة الإيصال', file, 'صورة JPG/PNG/WEBP حتى 5MB. لازم ترفع الصورة أو تكتب رقم العملية.'), btn, msg);
@@ -173,7 +175,7 @@
           const r = await sb.storage.from('receipts').upload(receiptPath, f, { contentType: f.type, upsert: false });
           if (r.error) throw r.error;
         }
-        const ins = await sb.from('subscriptions').insert({ plan_id: planId, grade: grade.value, method, sender_phone: sender.value.trim(), transaction_ref: txn, receipt_path: receiptPath });
+        const ins = await sb.from('subscriptions').insert({ plan_id: planId, grade: grade.value, method, sender_phone: sender.value.trim(), transaction_ref: txn, receipt_path: receiptPath, ...(coupon.code() ? { coupon_code: coupon.code() } : {}) });
         if (ins.error) { if (receiptPath) await sb.storage.from('receipts').remove([receiptPath]); throw ins.error; }
         toast('تم إرسال طلب الاشتراك ✅'); await renderSubscription();
       } catch (err) { say(msg, err && err.code === '23505' ? 'عندك طلب اشتراك قيد المراجعة بالفعل.' : friendlyError(err), 'err'); btn.disabled = false; btn.textContent = 'إرسال طلب الاشتراك'; }

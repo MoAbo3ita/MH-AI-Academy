@@ -77,7 +77,7 @@
         h('div', { class: 'pf-meta' }, h('span', { class: 'pf-badge ' + o.status }, st[o.status]), h('span', { class: 'pf-badge off' }, o.method === 'instapay' ? 'إنستا باي' : 'WE Pay'), h('span', { class: 'pf-badge info' }, o.item_type === 'lesson' ? 'حصة' : o.item_type === 'bundle' ? 'باقة' : 'ملف')),
         h('h3', { text: itemTitle(o) }), kv('الطالب', p.full_name || '—'), kv('الصف', p.grade || '—'),
         h('div', { class: 'pf-kv' }, h('span', {}, 'تليفون الطالب'), waLink(p.phone)), h('div', { class: 'pf-kv' }, h('span', {}, 'ولي الأمر'), waLink(p.parent_phone)),
-        kv('المبلغ المطلوب', `${o.amount_egp} ج`), kv('حوّل من رقم', o.sender_phone), kv('رقم العملية', o.transaction_ref || '—'), kv('التاريخ', fmtDate(o.created_at)), o.admin_note ? kv('ملاحظة', o.admin_note) : null,
+        kv('المبلغ المطلوب', `${o.amount_egp} ج`), o.coupon_code ? kv('كود خصم', `${o.coupon_code} (−${o.discount_egp} ج)`) : null, kv('حوّل من رقم', o.sender_phone), kv('رقم العملية', o.transaction_ref || '—'), kv('التاريخ', fmtDate(o.created_at)), o.admin_note ? kv('ملاحظة', o.admin_note) : null,
         h('div', { class: 'pf-actions' },
           o.receipt_path ? h('button', { class: 'pf-btn ghost sm', type: 'button', onclick: () => showReceipt(o.receipt_path) }, '🖼 الإيصال') : null,
           o.status !== 'approved' ? h('button', { class: 'pf-btn ok sm', type: 'button', onclick: () => reviewOrder(o, 'approved') }, '✓ قبول') : null,
@@ -108,7 +108,7 @@
         h('div', { class: 'pf-meta' }, h('span', { class: 'pf-badge ' + s.status }, st[s.status]), h('span', { class: 'pf-badge off' }, s.method === 'instapay' ? 'إنستا باي' : 'WE Pay'), h('span', { class: 'pf-badge info' }, 'اشتراك')),
         h('h3', { text: p.full_name || '—' }), kv('الخطة', (plans.find((x) => x.id === s.plan_id) || {}).name || '—'), kv('الصف', s.grade),
         h('div', { class: 'pf-kv' }, h('span', {}, 'تليفون الطالب'), waLink(p.phone)), h('div', { class: 'pf-kv' }, h('span', {}, 'ولي الأمر'), waLink(p.parent_phone)),
-        kv('المبلغ', `${s.amount_egp} ج`), kv('الشهور', s.months), kv('حوّل من رقم', s.sender_phone), kv('رقم العملية', s.transaction_ref || '—'), kv('التاريخ', fmtDate(s.created_at)),
+        kv('المبلغ', `${s.amount_egp} ج`), s.coupon_code ? kv('كود خصم', `${s.coupon_code} (−${s.discount_egp} ج)`) : null, kv('الشهور', s.months), kv('حوّل من رقم', s.sender_phone), kv('رقم العملية', s.transaction_ref || '—'), kv('التاريخ', fmtDate(s.created_at)),
         p.subscribed_until ? kv('اشتراكه الحالي حتى', fmtDate(p.subscribed_until)) : null, s.admin_note ? kv('ملاحظة', s.admin_note) : null,
         h('div', { class: 'pf-actions' },
           s.receipt_path ? h('button', { class: 'pf-btn ghost sm', type: 'button', onclick: () => showReceipt(s.receipt_path) }, '🖼 الإيصال') : null,
@@ -413,6 +413,83 @@
     if (win) { win.opener = null; win.location.href = url; } else location.href = url;
   }
 
+  /* =============== أكواد الخصم =============== */
+  const TARGETS = [['all', 'كل حاجة'], ['lesson', 'الحصص'], ['pdf', 'الملفات'], ['bundle', 'الباقات'], ['subscription', 'الاشتراكات']];
+  async function renderCoupons() {
+    toolbar.replaceChildren(h('button', { class: 'pf-btn', type: 'button', onclick: () => couponForm() }, '＋ كود جديد'),
+      h('span', { class: 'pf-sub', style: 'margin:0', text: 'السيرفر هو اللي بيحسب السعر بعد الخصم. الطلب المرفوض بيرجّع مرة الاستخدام.' }));
+    loading();
+    const [{ data, error }, st] = await Promise.all([sb.from('coupons').select('*').order('created_at', { ascending: false }), sb.rpc('admin_stats')]);
+    if (error) { fail(error); return empty('تعذّر تحميل الأكواد. تأكد إنك شغّلت ملف 12_business.sql.'); }
+    if (!data.length) return empty('مفيش أكواد خصم لسه.');
+    const use = Object.fromEntries(((st.data && st.data.coupons) || []).map((c) => [c.code, c]));
+    content.replaceChildren(h('div', { class: 'pf-grid' }, data.map((c) => {
+      const expired = c.expires_at && new Date(c.expires_at) < new Date(), u = use[c.code] || { uses: 0, discount: 0 };
+      return h('article', { class: 'pf-card glass-card' },
+        h('div', { class: 'pf-meta' }, h('span', { class: 'pf-badge ' + (c.is_active && !expired ? 'ok' : 'off') }, !c.is_active ? 'موقوف' : expired ? 'منتهي' : 'شغال'),
+          h('span', { class: 'pf-badge info' }, (TARGETS.find((t) => t[0] === c.applies_to) || [])[1])),
+        h('h3', { dir: 'ltr', style: 'text-align:right', text: c.code }),
+        kv('الخصم', c.kind === 'percent' ? `${c.value}%` : `${c.value} ج`), kv('الاستخدام', c.max_uses ? `${u.uses} من ${c.max_uses}` : `${u.uses} (مفتوح)`),
+        kv('إجمالي الخصم المقبول', `${u.discount} ج`), kv('ينتهي', c.expires_at ? fmtDate(c.expires_at) : 'مفيش'), c.note ? kv('ملاحظة', c.note) : null,
+        h('div', { class: 'pf-actions' },
+          h('button', { class: 'pf-btn ghost sm', type: 'button', onclick: async () => { const r = await sb.from('coupons').update({ is_active: !c.is_active }).eq('code', c.code); if (r.error) return fail(r.error); render(); } }, c.is_active ? 'إيقاف' : 'تشغيل'),
+          h('button', { class: 'pf-btn ghost sm', type: 'button', onclick: () => couponForm(c) }, 'تعديل'),
+          h('button', { class: 'pf-btn danger sm', type: 'button', onclick: async () => { if (!confirm(`حذف الكود ${c.code}؟ الطلبات القديمة هتفضل زي ما هي.`)) return; const r = await sb.from('coupons').delete().eq('code', c.code); if (r.error) return fail(r.error); toast('تم الحذف'); render(); } }, 'حذف')));
+    })));
+  }
+  function couponForm(it) {
+    const code = h('input', { class: 'form-input', type: 'text', maxlength: '30', dir: 'ltr', placeholder: 'مثال: RAMADAN20', value: it ? it.code : '', disabled: !!it, style: 'text-transform:uppercase' });
+    const kind = h('select', { class: 'form-input' }, h('option', { value: 'percent' }, 'نسبة %'), h('option', { value: 'amount' }, 'مبلغ ثابت (جنيه)'));
+    const value = h('input', { class: 'form-input', type: 'number', min: '1', step: '1', value: it ? it.value : 10 });
+    const target = h('select', { class: 'form-input' }, ...TARGETS.map(([v, l]) => h('option', { value: v }, l)));
+    const max = h('input', { class: 'form-input', type: 'number', min: '1', step: '1', placeholder: 'فاضي = مفتوح', value: it && it.max_uses ? it.max_uses : '' });
+    const exp = h('input', { class: 'form-input', type: 'date', value: it && it.expires_at ? it.expires_at.slice(0, 10) : '' });
+    const note = h('input', { class: 'form-input', type: 'text', maxlength: '200', value: it ? it.note : '' });
+    kind.value = it ? it.kind : 'percent'; target.value = it ? it.applies_to : 'all';
+    const msg = h('p', { class: 'pf-msg', role: 'alert' }), btn = h('button', { class: 'pf-btn', type: 'submit', style: 'width:100%' }, 'حفظ');
+    const form = h('form', { novalidate: true }, field('الكود', code, 'حروف إنجليزي وأرقام و - أو _ (من 3 لـ 30).'), h('div', { class: 'pf-row' }, field('النوع', kind), field('القيمة', value)),
+      h('div', { class: 'pf-row' }, field('على إيه', target), field('أقصى عدد استخدام', max)), h('div', { class: 'pf-row' }, field('آخر يوم (اختياري)', exp), field('ملاحظة لنفسك', note)), btn, msg);
+    const m = openModal({ title: it ? 'تعديل كود' : 'كود خصم جديد', body: form });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault(); msg.className = 'pf-msg err';
+      const c = code.value.trim().toUpperCase(), v = parseInt(value.value, 10), mx = max.value ? parseInt(max.value, 10) : null;
+      if (!it && !/^[A-Z0-9_-]{3,30}$/.test(c)) return (msg.textContent = 'الكود لازم حروف إنجليزي وأرقام (من 3 لـ 30) من غير مسافات.');
+      if (!(v > 0) || (kind.value === 'percent' && v > 100)) return (msg.textContent = kind.value === 'percent' ? 'النسبة من 1 لـ 100.' : 'المبلغ لازم أكبر من صفر.');
+      if (mx !== null && !(mx > 0)) return (msg.textContent = 'أقصى عدد استخدام لازم رقم أكبر من صفر.');
+      const row = { kind: kind.value, value: v, applies_to: target.value, max_uses: mx, expires_at: exp.value ? new Date(exp.value + 'T23:59:59').toISOString() : null, note: note.value.trim() };
+      btn.disabled = true;
+      const r = it ? await sb.from('coupons').update(row).eq('code', it.code) : await sb.from('coupons').insert({ code: c, ...row });
+      if (r.error) { btn.disabled = false; msg.textContent = /duplicate/i.test(r.error.message || '') ? 'الكود ده موجود قبل كده.' : friendlyError(r.error); return; }
+      m.close(); toast('تم الحفظ ✅'); render();
+    });
+  }
+
+  /* =============== الإحصائيات (رسومات بسيطة من غير مكتبات) =============== */
+  const bars = (rows, label, parts) => {
+    const max = Math.max(1, ...rows.map((r) => parts.reduce((s, [k]) => s + (r[k] || 0), 0)));
+    return h('div', { class: 'pf-bars' }, rows.map((r) => h('div', { class: 'pf-bar-row' },
+      h('span', { class: 'pf-bar-label', text: label(r) }),
+      h('div', { class: 'pf-bar-track' }, parts.map(([k, color]) => h('div', { class: 'pf-bar', style: `width:${(100 * (r[k] || 0)) / max}%;background:${color}`, title: String(r[k] || 0) }))),
+      h('span', { class: 'pf-bar-num', text: String(parts.reduce((s, [k]) => s + (r[k] || 0), 0)) }))));
+  };
+  const legend = (items) => h('p', { class: 'pf-sub', style: 'margin:.3rem 0 .8rem' }, items.map(([t, c]) => h('span', { style: 'margin-inline-end:1rem' }, h('span', { style: `display:inline-block;width:10px;height:10px;border-radius:2px;background:${c};margin-inline-end:.3rem` }), t)));
+  async function renderStats() {
+    toolbar.replaceChildren(); loading();
+    const { data: s, error } = await sb.rpc('admin_stats');
+    if (error) { fail(error); return empty('تعذّر تحميل الإحصائيات. تأكد إنك شغّلت ملف 12_business.sql.'); }
+    const month = (m) => new Date(m.month + '-01').toLocaleDateString('ar-EG-u-nu-latn', { month: 'short', year: '2-digit' });
+    const thisMonth = s.revenue_by_month[s.revenue_by_month.length - 1] || {};
+    const tile = (t, v) => h('div', { class: 'glass-card pf-stat' }, h('small', { text: t }), h('strong', { text: String(v) }));
+    const sec = (t, ...k) => h('section', { class: 'glass-card', style: 'padding:1.2rem;margin-top:1rem' }, h('h3', { style: 'font-weight:900;margin-bottom:.6rem', text: t }), ...k);
+    content.replaceChildren(
+      h('div', { class: 'pf-stats' }, tile('دخل الشهر ده', `${(thisMonth.orders || 0) + (thisMonth.subscriptions || 0)} ج`), tile('مشتركين ساريين', s.active_subscribers), tile('كل الطلاب', s.total_students), tile('طلبات مستنية', s.pending_orders)),
+      sec('💰 الدخل آخر 6 شهور (المقبول بس)', legend([['حصص وملفات', '#60a5fa'], ['اشتراكات', '#facc15']]), bars(s.revenue_by_month, month, [['orders', '#60a5fa'], ['subscriptions', '#facc15']])),
+      sec('📈 التسجيلات آخر 8 أسابيع', legend([['حسابات جديدة', '#4ade80'], ['تسجيل من الصفحة العامة', '#c084fc']]), bars(s.signups_by_week, (r) => r.week, [['accounts', '#4ade80'], ['registrations', '#c084fc']])),
+      sec('🏆 أكتر الحصص مبيعًا', s.top_lessons.length ? bars(s.top_lessons, (r) => r.title, [['sales', '#60a5fa']]) : h('p', { class: 'pf-empty', text: 'مفيش مبيعات لسه.' })),
+      sec('📱 حسابات اتفتحت من أكتر من جهازين (آخر 7 أيام)', h('p', { class: 'pf-sub', text: 'تنبيه بس، مفيش منع. ممكن يكون الطالب غيّر موبايله، أو الحساب متشارك.' }),
+        s.multi_device.length ? h('ul', { style: 'margin:0 1.2rem' }, s.multi_device.map((x) => h('li', { text: `${x.name} (${x.phone}) — ${x.devices} أجهزة` }))) : h('p', { class: 'pf-empty', text: 'مفيش حاجة مريبة ✅' })));
+  }
+
   /* =============== الطلاب =============== */
   async function renderStudents() {
     toolbar.replaceChildren(); loading();
@@ -680,7 +757,7 @@
   /* =============== التنقل =============== */
   function render() {
     $$('#tabs .pf-tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === tab));
-    ({ orders: renderOrders, subs: renderSubs, registrations: renderRegistrations, lessons: renderLessons, pdfs: renderPdfs, plans: renderPlans, grades: renderGrades, content: renderContent, students: renderStudents, homework: renderHomework, settings: renderSettings })[tab]();
+    ({ orders: renderOrders, subs: renderSubs, registrations: renderRegistrations, lessons: renderLessons, pdfs: renderPdfs, plans: renderPlans, grades: renderGrades, content: renderContent, students: renderStudents, homework: renderHomework, coupons: renderCoupons, stats: renderStats, settings: renderSettings })[tab]();
   }
   $$('#tabs .pf-tab').forEach((t) => t.addEventListener('click', () => { tab = t.dataset.tab; render(); }));
   const catP = loadCatalog();                                                     // بالتوازي مع تحميل البروفايل

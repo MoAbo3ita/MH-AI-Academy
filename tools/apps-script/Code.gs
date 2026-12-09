@@ -1,5 +1,5 @@
 //=====================================================
-// MH AI Academy — Mail Relay (Google Apps Script)  v4 (تقرير يومي + نسخة احتياطية + تصحيح الواجبات)
+// MH AI Academy — Mail Relay (Google Apps Script)  v5 (تقرير يومي + نسخة احتياطية + واجبات + تنبيه الأجهزة)
 // Owner: Mohamed Hany
 // قاعدة البيانات (Supabase) تبعت "حدث" لهنا، والسكربت يبعت الإيميلات.
 // الإعدادات السرية في: Project Settings ← Script properties (مش في الكود):
@@ -21,7 +21,7 @@ function esc_(s) {
   });
 }
 function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
-function doGet() { return json_({ status: "success", message: "MH AI Academy Mail API Running v4" }); }
+function doGet() { return json_({ status: "success", message: "MH AI Academy Mail API Running v5" }); }
 
 function doPost(e) {
   try {
@@ -282,7 +282,8 @@ const HANDLERS = {
         ["إشعارات اتبعتت (24 ساعة)", String(r.mail_events || 0)],
         ["إيميلات فاضلة النهاردة (حد Gmail)", String(quota)]
       ]) +
-      ((r.mail_error_samples || []).length ? note_("آخر أخطاء الإيميل", r.mail_error_samples.join(" | "), "warn") : "");
+      ((r.mail_error_samples || []).length ? note_("آخر أخطاء الإيميل", r.mail_error_samples.join(" | "), "warn") : "") +
+      ((r.multi_device || []).length ? note_("📱 حسابات اتفتحت من أكتر من جهازين (آخر 7 أيام) — تنبيه بس", r.multi_device.map(function (x) { return x.name + " (" + x.phone + "): " + x.devices + " أجهزة"; }).join(" | "), "info") : "");
     toAdmin_((tone === "danger" ? "🔴 " : tone === "warn" ? "🟠 " : "🟢 ") + title + " - " + BRAND,
       layout_(tone, title, "ملخص آخر 24 ساعة على المنصة:", body, [{ label: "فتح لوحة الأدمن", href: adminLink_(d) }]));
   }

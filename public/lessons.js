@@ -14,6 +14,7 @@
   let early = M.getUser().then((u) => (u ? fetchAll(u.id) : null)).catch(() => null);
   const ctx = await requireUser(); if (!ctx) return;
   const { user, profile } = ctx;
+  if (profile.role !== 'admin') M.touchDevice();
   renderHeader({ active: 'lessons', profile });
 
   let settings = {}, lessons = [], allLessons = [], pdfs = [], libPdfs = [], orders = [];
@@ -245,12 +246,13 @@
     const phone = h('input', { class: 'form-input', type: 'tel', inputmode: 'numeric', maxlength: '11', dir: 'ltr', placeholder: '01xxxxxxxxx', value: profile.phone || '', required: true });
     const ref = h('input', { class: 'form-input', type: 'text', maxlength: '60', dir: 'ltr', placeholder: 'اختياري لو رفعت صورة الإيصال' });
     const file = h('input', { class: 'form-input', type: 'file', accept: 'image/jpeg,image/png,image/webp' });
+    const coupon = M.couponField(type, () => price);
     const msg = h('p', { class: 'pf-msg', role: 'alert' });
     const btn = h('button', { class: 'pf-btn', type: 'submit', style: 'width:100%' }, 'إرسال الطلب');
     const copy = h('button', { class: 'pf-btn ghost sm', type: 'button', onclick: async () => { const n = numbers[method]; try { await navigator.clipboard.writeText(n); toast('تم نسخ الرقم'); } catch (e) { toast(n); } } }, 'نسخ رقم الدفع');
     const form = h('form', { novalidate: true },
       h('div', { class: 'pf-note' }, `${type === 'bundle' ? 'الباقة' : type === 'lesson' ? 'الحصة' : 'الملف'}: `, h('strong', { text: item.title + (pf ? ' + ' + pf.title : '') }), h('br'), `المبلغ المطلوب: `, h('strong', { text: `${price} جنيه` }), h('br'), 'حوّل المبلغ على أحد الأرقام، ثم اكتب رقم الموبايل اللي حوّلت منه وارفع صورة الإيصال. هنراجع الدفع ونفعّل لك، وهيوصلك إيميل بالتفعيل (ومعاه الملف لو اشتريته).'),
-      h('div', { class: 'pf-pay' }, rI, rW), h('div', { style: 'margin-bottom:1rem' }, copy),
+      coupon.el, h('div', { class: 'pf-pay' }, rI, rW), h('div', { style: 'margin-bottom:1rem' }, copy),
       h('div', { class: 'pf-field' }, h('label', { text: 'رقم الموبايل اللي حوّلت منه' }), phone),
       h('div', { class: 'pf-field' }, h('label', { text: 'رقم العملية (اختياري)' }), ref),
       h('div', { class: 'pf-field' }, h('label', { text: 'صورة الإيصال' }), file, h('small', { text: 'صورة (JPG/PNG/WEBP) حتى 5MB. لازم ترفع الصورة أو تكتب رقم العملية.' })),
@@ -274,7 +276,7 @@
           const up = await sb.storage.from('receipts').upload(receiptPath, f, { contentType: f.type, upsert: false });
           if (up.error) throw up.error;
         }
-        const ins = await sb.from('orders').insert({ item_type: type, item_id: item.id, method, sender_phone: phone.value.trim(), transaction_ref: txn, receipt_path: receiptPath });
+        const ins = await sb.from('orders').insert({ item_type: type, item_id: item.id, method, sender_phone: phone.value.trim(), transaction_ref: txn, receipt_path: receiptPath, ...(coupon.code() ? { coupon_code: coupon.code() } : {}) });
         if (ins.error) { if (receiptPath) await sb.storage.from('receipts').remove([receiptPath]); throw ins.error; }
         m.close(); toast('تم إرسال طلبك ✅ هنراجعه ونفعّل لك الحصة.');
         const o = await sb.from('orders').select('*').eq('user_id', user.id).order('created_at', { ascending: false });
