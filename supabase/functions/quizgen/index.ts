@@ -18,7 +18,7 @@ const reply = (body: unknown, status = 200) =>
 
 export const MCQ_TYPES = ["mcq_concept", "mcq_code_output", "mcq_application", "mcq_compare", "mcq_error", "mcq_judgment", "mcq_calculation", "true_false"];
 export const WRITTEN_TYPES = ["short_definition", "short_list", "short_function", "code_output_written"];
-const LETTERS = ["أ", "ب", "ج", "د"];
+const LETTERS = ["أ", "ب", "ج", "د", "هـ", "و"];
 
 // نظام المستر (من ملف AI-question-generator-reference)
 const RULES = `إنت بتكتب أسئلة امتحان لمنهج "الكمبيوتر وتكنولوجيا المعلومات" من مذكرة م. محمد هاني.
@@ -82,32 +82,36 @@ const SCHEMA = {
 };
 
 // بنحوّل رد Gemini لصفوف جاهزة لجدول quiz_questions، ونرمي أي سؤال شكله غلط
+export const dropped: string[] = [];   // للسجل: أنواع الأسئلة اللي اترمت
 export function toRows(raw: unknown): any[] {
   const list = (raw as any)?.questions;
   if (!Array.isArray(list)) return [];
   const s = (v: unknown, n: number) => String(v ?? "").trim().slice(0, n);
   const out: any[] = [];
+  dropped.length = 0;
   for (const q of list) {
     const type = s(q?.type, 40), question = s(q?.question, 1000), explanation = s(q?.explanation, 1500);
     const base = { qtype: type, level: s(q?.level, 20), question, code: s(q?.code, 3000), explanation };
     if (question.length < 2) continue;
     if (MCQ_TYPES.includes(type)) {
-      const options = Array.isArray(q.options) ? q.options.map((o: unknown) => s(o, 500).replace(/^[أبجد][\)\-.:]\s*/, "")) : [];
-      const correct = LETTERS.indexOf(s(q.answer, 5).charAt(0));
+      const options = Array.isArray(q.options) ? q.options.map((o: unknown) => s(o, 500).replace(/^(هـ|[أبجدو])[\)\-.:]\s*/, "")).filter(Boolean) : [];
+      const ans = s(q.answer, 500).replace(/^(هـ|[أبجدو])[\)\-.:]\s+.*/, "$1");
+      let correct = LETTERS.indexOf(ans) >= 0 ? LETTERS.indexOf(ans) : LETTERS.indexOf(ans.charAt(0));
+      if (ans.length > 1 && options.includes(ans)) correct = options.indexOf(ans);   // الإجابة جت بنص الاختيار مش بحرفه
       if (type === "true_false") { // اختياراته ثابتة؛ الإجابة ممكن تيجي أ/ب أو صح/خطأ
         const a = s(q.answer || q.answer_text, 20).replace(/[.\s]/g, "").toLowerCase();
         const tfc = ["أ", "صح", "صحيح", "true"].includes(a) || a.startsWith("أ") ? 0 : ["ب", "خطأ", "خطا", "غلط", "false"].includes(a) || a.startsWith("ب") || a.startsWith("خط") ? 1 : -1;
-        if (tfc < 0) continue;
+        if (tfc < 0) { dropped.push(type); continue; }
         out.push({ ...base, kind: "mcq", options: ["صح", "خطأ"], correct: tfc, answer_text: "" });
         continue;
       }
-      if (options.length !== 4 || options.some((o: string) => !o) || correct < 0) continue;
+      if (options.length < 2 || options.length > 6 || correct < 0 || correct >= options.length) { dropped.push(type); continue; }
       out.push({ ...base, kind: "mcq", options, correct, answer_text: "" });
     } else if (WRITTEN_TYPES.includes(type)) {
-      const answer_text = s(q.answer_text, 1500);
-      if (!answer_text) continue;
+      const answer_text = s(q.answer_text || q.answer, 1500);
+      if (!answer_text) { dropped.push(type); continue; }
       out.push({ ...base, kind: "written", options: null, correct: null, answer_text });
-    }
+    } else dropped.push(type || "?");
   }
   return out;
 }
@@ -196,7 +200,7 @@ ${mcq} سؤال اختيار من متعدد (نوّع بين أنواع mcq_*) 
   let parsed: unknown = null;
   try { parsed = JSON.parse(text); } catch { /* رد مقطوع */ }
   const questions = toRows(parsed);
-  console.log("quizgen kept", questions.length, "of", (parsed as any)?.questions?.length ?? 0, "finish", d.candidates?.[0]?.finishReason);
+  console.log("quizgen kept", questions.length, "of", (parsed as any)?.questions?.length ?? 0, "finish", d.candidates?.[0]?.finishReason, "dropped", dropped.join(","));
   if (!questions.length) return reply({ error: "empty" }, 502);
   return reply({ questions, title: lesson.title });
 });

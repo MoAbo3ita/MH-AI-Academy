@@ -368,8 +368,8 @@
   async function descFromCurriculum(lessonId, curriculumId) {
     const { ok, d } = await quizgen({ curriculum_id: curriculumId, mode: 'desc' }).catch(() => ({}));
     const r = ok && d.description ? await sb.from('lessons').update({ description: d.description }).eq('id', lessonId) : { error: true };
-    if (r.error) return toast('ماقدرتش أكتب وصف الحصة من المنهج، جرّب تحفظها تاني.', 'err');
-    await loadCatalog(); render();
+    if (r.error) return toast('ماقدرتش أكتب وصف الحصة من المنهج، جرّب تاني.', 'err');
+    toast('✍️ اتكتب وصف الحصة من المنهج'); await loadCatalog(); render();
   }
   // بعد حفظ حصة مربوطة بدرس من المنهج: لو مفيهاش أسئلة، نعمل الامتحان لوحده
   async function autoQuiz(lesson) {
@@ -413,10 +413,11 @@
       if (lesson.curriculum_id) sel.value = lesson.curriculum_id;
       const n = h('input', { class: 'form-input', type: 'number', min: '5', max: '30', value: '20' });
       const msg = h('p', { class: 'pf-msg', role: 'alert' }), out = h('div'), btn = h('button', { class: 'pf-btn', type: 'submit', style: 'width:100%' }, '✨ ولّد');
-      const form = h('form', { novalidate: true }, field('من درس', sel), field('عدد الأسئلة', n, 'نظامك: 70% اختيار من متعدد و30% مقالي/كود مكتوب.'), btn, msg);
+      const form = h('form', { novalidate: true }, field('من درس', sel), field('عدد الأسئلة', n, 'نظامك لكل 20 سؤال: 8 اختيار من متعدد + 5 صح أو خطأ + 7 مقالي/كود مكتوب.'), btn, msg);
       const gm = openModal({ title: '✨ توليد أسئلة من المذكرة', body: h('div', {}, form, out), wide: true });
       form.addEventListener('submit', async (e) => {
         e.preventDefault(); btn.disabled = true; out.replaceChildren(); msg.className = 'pf-msg'; msg.textContent = '⏳ بيقرا الدرس ويكتب الأسئلة… (حوالي دقيقة)';
+        descFromCurriculum(lesson.id, sel.value);   // الوصف بيتكتب من نفس الدرس وهو بيولّد الأسئلة
         try {
           const qs = await genQuestions(sel.value, parseInt(n.value, 10) || 20);
           msg.textContent = `اتعمل ${qs.length} سؤال. شيل علامة ✓ من أي سؤال مش عاجبك، وبعدين احفظ.`;
