@@ -685,7 +685,8 @@
             h('button', { class: 'pf-btn ghost sm', type: 'button', onclick: () => studentReport(p) }, '📊 التقرير'),
             p.parent_phone ? h('button', { class: 'pf-btn ghost sm', type: 'button', onclick: () => parentReport(p) }, '📲 تقرير ولي الأمر') : null,
             h('button', { class: 'pf-btn ghost sm', type: 'button', onclick: () => { const m = parseInt(prompt('عدد شهور الاشتراك اللي هتضيفها:', '1'), 10); if (!Number.isFinite(m)) return; if (m < 1 || m > 12) return toast('عدد الشهور بين 1 و 12', 'err'); subRpc('grant_subscription', { p_user: p.id, p_months: m }, 'تم تمديد الاشتراك ✅'); } }, '＋ اشتراك'),
-            active ? h('button', { class: 'pf-btn danger sm', type: 'button', onclick: () => { const why = prompt(`سبب إلغاء اشتراك "${p.full_name}" (هيوصله على الإيميل):`, ''); if (why === null) return; subRpc('revoke_subscription', { p_user: p.id, p_reason: why.trim() }, 'تم إلغاء الاشتراك وإبلاغ الطالب'); } }, 'إلغاء') : null)));
+            active ? h('button', { class: 'pf-btn danger sm', type: 'button', onclick: () => { const why = prompt(`سبب إلغاء اشتراك "${p.full_name}" (هيوصله على الإيميل):`, ''); if (why === null) return; subRpc('revoke_subscription', { p_user: p.id, p_reason: why.trim() }, 'تم إلغاء الاشتراك وإبلاغ الطالب'); } }, 'إلغاء') : null,
+            h('button', { class: 'pf-btn danger sm', type: 'button', onclick: () => { if (prompt(`حذف حساب "${p.full_name}" نهائيًا؟ كل بياناته (اشتراكاته، امتحاناته، مشاهداته) هتتمسح ومش هترجع، ويقدر يعمل حساب جديد.\nاكتب "حذف" للتأكيد:`, '') !== 'حذف') return; subRpc('admin_delete_student', { p_user: p.id }, 'تم حذف الحساب نهائيًا'); } }, '🗑 حذف الحساب'))));
       }));
     };
     search.addEventListener('input', draw); draw();
