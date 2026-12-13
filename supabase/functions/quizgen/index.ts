@@ -168,9 +168,10 @@ Deno.serve(async (req) => {
     return reply({ description: desc.slice(0, 600), title: lesson.title });
   }
 
-  const mcq = Math.round(count * 0.7), written = count - mcq, codeMin = Math.max(1, Math.round(count / 5));
+  // توزيع المستر لكل 20 سؤال: 5 صح أو خطأ + 7 مقالي + 8 اختيار
+  const tf = Math.round(count / 4), written = Math.round(count * 0.35), mcq = count - tf - written, codeMin = Math.max(1, Math.round(count / 5));
   const ask = `اكتب ${count} سؤال بالظبط على درس "${lesson.title}" (الوحدة ${lesson.unit} — ${lesson.grade}):
-${mcq} سؤال اختيار (نوّع بين أنواع mcq_*، ومنهم ${Math.max(1, Math.round(count / 7))} صح أو خطأ true_false) + ${written} سؤال مقالي/كود مكتوب (short_* و code_output_written)، ومنهم ${codeMin} أسئلة كود على الأقل لو الدرس فيه برمجة.`;
+${mcq} سؤال اختيار من متعدد (نوّع بين أنواع mcq_*) + ${tf} سؤال صح أو خطأ (true_false) + ${written} سؤال مقالي/كود مكتوب (short_* و code_output_written)، ومنهم ${codeMin} أسئلة كود على الأقل لو الدرس فيه برمجة.`;
   const payload = JSON.stringify({
     systemInstruction: { parts: [{ text: RULES + "\n\n# المذكرة (الدرس)\n" + lesson.body }] },
     contents: [{ role: "user", parts: [{ text: ask }] }],
