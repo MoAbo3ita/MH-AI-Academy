@@ -247,7 +247,7 @@
       e.preventDefault(); msg.className = 'pf-msg err';
       const title = f.title.value.trim(); if (title.length < 3) return (msg.textContent = 'اكتب عنوانًا للحصة.');
       const raw = f.video.value.trim(); let ref = null;
-      if (raw || !it) { ref = normalizeVideo(f.prov.value, raw); if (!ref) return (msg.textContent = 'رابط الفيديو غير صالح لهذا المصدر. تأكد من اللينك أو اختر المصدر الصحيح.'); }
+      if (raw || !it) { ref = normalizeVideo(f.prov.value, raw); if (!ref) return (msg.textContent = /\/folders\//.test(raw) ? 'ده لينك فولدر 📁 — افتح الفولدر، اضغط كليك يمين على الفيديو نفسه ← مشاركة ← نسخ الرابط، والصقه هنا.' : 'رابط الفيديو غير صالح لهذا المصدر. تأكد من اللينك أو اختر المصدر الصحيح.'); }
       const file = f.file.files[0];
       if (file && file.type !== 'application/pdf') return (msg.textContent = 'ملف الحصة لازم يكون PDF.');
       if (file && file.size > 50 * 1024 * 1024) return (msg.textContent = 'حجم الملف أكبر من 50MB.');
