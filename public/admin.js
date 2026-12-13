@@ -229,6 +229,17 @@
     f.curr = h('select', { class: 'form-input' }, h('option', { value: '' }, 'بدون (هكتب الأسئلة بإيدي)'));
     const currField = field('📚 درس المنهج', f.curr, 'لو اخترت درس، أول ما تحفظ الحصة هيتعمل امتحان 20 سؤال تلقائي من المذكرة بنظامك، وتقدر تراجعه وتعدّله.');
     currField.hidden = true;
+    let autoDesc = '';   // الوصف بيتكتب لوحده من درس المنهج، إلا لو الأدمن كتب وصف بإيده
+    f.curr.addEventListener('change', async () => {
+      const id = f.curr.value, cur = f.desc.value.trim();
+      if (!id || (cur && cur !== autoDesc)) return;
+      f.desc.value = ''; f.desc.placeholder = '✨ بكتب الوصف من المنهج…';
+      const { ok, d } = await quizgen({ curriculum_id: id, mode: 'desc' }).catch(() => ({}));
+      f.desc.placeholder = '';
+      if (f.curr.value !== id || f.desc.value.trim()) return;   // غيّر الاختيار أو كتب بإيده وهو مستني
+      if (ok && d.description) f.desc.value = autoDesc = d.description;
+      else toast('ماقدرتش أكتب الوصف دلوقتي، اكتبه بإيدك أو اختار الدرس تاني.');
+    });
     loadCurr().then((list) => { if (!list.length) return; list.forEach((c) => f.curr.append(h('option', { value: c.id }, `${c.grade} — الوحدة ${c.unit}: ${c.title}`))); f.curr.value = (it && it.curriculum_id) || ''; currField.hidden = false; });
     const msg = h('p', { class: 'pf-msg', role: 'alert' }), btn = h('button', { class: 'pf-btn', type: 'submit', style: 'width:100%' }, 'حفظ');
     const form = h('form', { novalidate: true },
@@ -336,15 +347,18 @@
     const { data, error } = await sb.from('curriculum').select('id,grade,unit,title,sort_order').order('sort_order').order('created_at');
     return (currCache = error ? [] : data || []);   // قبل تشغيل ملف 15 الجدول مش موجود: نخفي الخيار
   };
-  async function genQuestions(curriculumId, count) {
+  async function quizgen(body) {
     const { data } = await sb.auth.getSession();
     const r = await fetch(CFG.SUPABASE_URL + '/functions/v1/quizgen', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', apikey: CFG.SUPABASE_KEY, Authorization: 'Bearer ' + (data && data.session ? data.session.access_token : CFG.SUPABASE_KEY) },
-      body: JSON.stringify({ curriculum_id: curriculumId, count }),
+      body: JSON.stringify(body),
     });
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok || !Array.isArray(d.questions)) throw new Error({ busy: 'الذكاء الاصطناعي عليه ضغط دلوقتي، جرّب كمان دقيقة.', forbidden: 'لازم تكون داخل بحساب الأدمن.', not_configured: 'مفتاح Gemini مش متظبط.' }[d.error] || 'ماقدرتش أعمل الأسئلة، جرّب تاني.');
+    return { ok: r.ok, d: await r.json().catch(() => ({})) };
+  }
+  async function genQuestions(curriculumId, count) {
+    const { ok, d } = await quizgen({ curriculum_id: curriculumId, count });
+    if (!ok || !Array.isArray(d.questions)) throw new Error({ busy: 'الذكاء الاصطناعي عليه ضغط دلوقتي، جرّب كمان دقيقة.', forbidden: 'لازم تكون داخل بحساب الأدمن.', not_configured: 'مفتاح Gemini مش متظبط.' }[d.error] || 'ماقدرتش أعمل الأسئلة، جرّب تاني.');
     return d.questions;
   }
   const saveQuestions = (lessonId, qs, start) => sb.from('quiz_questions').insert(qs.map((q, i) => ({ lesson_id: lessonId, question: q.question, kind: q.kind, qtype: q.qtype, level: q.level || '',

@@ -104,6 +104,26 @@ export function toRows(raw: unknown): any[] {
   return out;
 }
 
+async function callGemini(payload: string): Promise<Response | null> {
+  let r: Response | null = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt) await new Promise((ok) => setTimeout(ok, 2000));
+    try {
+      r = await fetch(`${GEMINI}/v1beta/models/${MODEL}:generateContent`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": env("GEMINI_API_KEY") },
+        signal: AbortSignal.timeout(110_000),
+        body: payload,
+      });
+    } catch (e) {
+      console.error("quizgen fetch", e);
+      r = null;
+    }
+    if (r && r.status !== 500 && r.status !== 503) break;
+  }
+  return r;
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return reply({ error: "method" }, 405);
@@ -127,6 +147,21 @@ Deno.serve(async (req) => {
   const lesson = rows[0];
   if (!lesson) return reply({ error: "not_found" }, 404);
 
+  if (body?.mode === "desc") {
+    const r = await callGemini(JSON.stringify({
+      systemInstruction: { parts: [{ text: "# المذكرة (الدرس)\n" + lesson.body }] },
+      contents: [{ role: "user", parts: [{ text: `اكتب وصف قصير لحصة "${lesson.title}" يظهر للطالب تحت اسم الحصة: جملتين بالعامية المصرية بأسلوب المذكرة، يقول الطالب هيتعلم إيه فيها، من غير إيموجي، وأقل من 250 حرف.` }] }],
+      generationConfig: { responseMimeType: "application/json", responseSchema: { type: "OBJECT", properties: { description: { type: "STRING" } }, required: ["description"] }, maxOutputTokens: 1000, thinkingConfig: { thinkingLevel: "LOW" } },
+    }));
+    if (!r || [429, 500, 503].includes(r.status)) return reply({ error: "busy" }, 429);
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) return reply({ error: r.status === 401 || r.status === 403 ? "not_configured" : "failed" }, 502);
+    let desc = "";
+    try { desc = String(JSON.parse((d.candidates?.[0]?.content?.parts ?? []).filter((p: any) => !p.thought).map((p: any) => p.text ?? "").join("")).description ?? "").trim(); } catch { /* رد مقطوع */ }
+    if (!desc) return reply({ error: "empty" }, 502);
+    return reply({ description: desc.slice(0, 600), title: lesson.title });
+  }
+
   const mcq = Math.round(count * 0.7), written = count - mcq, codeMin = Math.max(1, Math.round(count / 5));
   const ask = `اكتب ${count} سؤال بالظبط على درس "${lesson.title}" (الوحدة ${lesson.unit} — ${lesson.grade}):
 ${mcq} سؤال اختيار من متعدد (نوّع بين أنواع mcq_*) + ${written} سؤال مقالي/كود مكتوب (short_* و code_output_written)، ومنهم ${codeMin} أسئلة كود على الأقل لو الدرس فيه برمجة.`;
@@ -141,22 +176,7 @@ ${mcq} سؤال اختيار من متعدد (نوّع بين أنواع mcq_*) 
     },
   });
 
-  let r: Response | null = null;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    if (attempt) await new Promise((ok) => setTimeout(ok, 2000));
-    try {
-      r = await fetch(`${GEMINI}/v1beta/models/${MODEL}:generateContent`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": env("GEMINI_API_KEY") },
-        signal: AbortSignal.timeout(110_000),
-        body: payload,
-      });
-    } catch (e) {
-      console.error("quizgen fetch", e);
-      r = null;
-    }
-    if (r && r.status !== 500 && r.status !== 503) break;
-  }
+  const r = await callGemini(payload);
   if (!r || [429, 500, 503].includes(r.status)) return reply({ error: "busy" }, 429);
   const d = await r.json().catch(() => ({}));
   if (!r.ok) {
