@@ -229,14 +229,14 @@
     f.curr = h('select', { class: 'form-input' }, h('option', { value: '' }, 'بدون (هكتب الأسئلة بإيدي)'));
     const currField = field('📚 درس المنهج', f.curr, 'لو اخترت درس، أول ما تحفظ الحصة هيتعمل امتحان 20 سؤال تلقائي من المذكرة بنظامك، وتقدر تراجعه وتعدّله.');
     currField.hidden = true;
-    let autoDesc = '';   // الوصف بيتكتب لوحده من درس المنهج، إلا لو الأدمن كتب وصف بإيده
+    let autoDesc = '';   // آخر وصف اتكتب من المنهج في الفورم ده
     f.curr.addEventListener('change', async () => {
-      const id = f.curr.value, cur = f.desc.value.trim();
-      if (!id || (cur && cur !== autoDesc && !confirm('أكتب وصف جديد من الدرس ده بدل الوصف الحالي؟'))) return;
+      const id = f.curr.value;
+      if (!id) return;
       f.desc.value = ''; f.desc.placeholder = '✨ بكتب الوصف من المنهج…';
       const { ok, d } = await quizgen({ curriculum_id: id, mode: 'desc' }).catch(() => ({}));
       f.desc.placeholder = '';
-      if (f.curr.value !== id || f.desc.value.trim()) return;   // غيّر الاختيار أو كتب بإيده وهو مستني
+      if (f.curr.value !== id) return;   // غيّر الاختيار وهو مستني
       if (ok && d.description) f.desc.value = autoDesc = d.description;
       else toast('ماقدرتش أكتب الوصف دلوقتي، اكتبه بإيدك أو اختار الدرس تاني.');
     });
@@ -269,6 +269,7 @@
       if (f.hw.value.trim() || (it && it.homework)) row.homework = f.hw.value.trim() || null;   // بنبعته بس لو فيه واجب (عشان الحفظ يشتغل حتى قبل تشغيل ملف 11)
       if (!currField.hidden) row.curriculum_id = f.curr.value || null;
       const newCurr = row.curriculum_id && row.curriculum_id !== (it && it.curriculum_id);
+      const needDesc = row.curriculum_id && (!autoDesc || row.description !== autoDesc);   // الوصف دايمًا من المنهج، حتى لو مكتوب بإيده
       btn.disabled = true; msg.className = 'pf-msg'; msg.textContent = file ? 'جارٍ رفع الملف…' : 'جارٍ الحفظ…';
       let newPath = null, newPdfId = null, oldOwnPath = null;
       try {
@@ -295,6 +296,7 @@
           if (mm.error) { if (!it) await sb.from('lessons').delete().eq('id', id); throw mm.error; }
         } else if (it) { await sb.from('lesson_media').update({ provider: f.prov.value }).eq('lesson_id', id); }
         m.close(); toast('تم الحفظ ✅'); await loadCatalog(); render();
+        if (needDesc) descFromCurriculum(id, row.curriculum_id);
         if (newCurr) autoQuiz({ ...row, id });
       } catch (err) {
         if (newPdfId) await sb.from('pdf_files').delete().eq('id', newPdfId);
@@ -363,6 +365,12 @@
   }
   const saveQuestions = (lessonId, qs, start) => sb.from('quiz_questions').insert(qs.map((q, i) => ({ lesson_id: lessonId, question: q.question, kind: q.kind, qtype: q.qtype, level: q.level || '',
     code: q.code || '', options: q.kind === 'mcq' ? q.options : null, correct: q.kind === 'mcq' ? q.correct : null, answer_text: q.answer_text || '', explanation: q.explanation || '', sort_order: (start + i + 1) * 10 })));
+  async function descFromCurriculum(lessonId, curriculumId) {
+    const { ok, d } = await quizgen({ curriculum_id: curriculumId, mode: 'desc' }).catch(() => ({}));
+    const r = ok && d.description ? await sb.from('lessons').update({ description: d.description }).eq('id', lessonId) : { error: true };
+    if (r.error) return toast('ماقدرتش أكتب وصف الحصة من المنهج، جرّب تحفظها تاني.', 'err');
+    await loadCatalog(); render();
+  }
   // بعد حفظ حصة مربوطة بدرس من المنهج: لو مفيهاش أسئلة، نعمل الامتحان لوحده
   async function autoQuiz(lesson) {
     const { count } = await sb.from('quiz_questions').select('id', { count: 'exact', head: true }).eq('lesson_id', lesson.id);

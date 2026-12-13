@@ -94,9 +94,11 @@ export function toRows(raw: unknown): any[] {
     if (MCQ_TYPES.includes(type)) {
       const options = Array.isArray(q.options) ? q.options.map((o: unknown) => s(o, 500).replace(/^[أبجد][\)\-.:]\s*/, "")) : [];
       const correct = LETTERS.indexOf(s(q.answer, 5).charAt(0));
-      if (type === "true_false") { // اختياراته ثابتة، بناخد بس الإجابة أ/ب
-        if (correct < 0 || correct > 1) continue;
-        out.push({ ...base, kind: "mcq", options: ["صح", "خطأ"], correct, answer_text: "" });
+      if (type === "true_false") { // اختياراته ثابتة؛ الإجابة ممكن تيجي أ/ب أو صح/خطأ
+        const a = s(q.answer || q.answer_text, 20).replace(/[.\s]/g, "").toLowerCase();
+        const tfc = ["أ", "صح", "صحيح", "true"].includes(a) || a.startsWith("أ") ? 0 : ["ب", "خطأ", "خطا", "غلط", "false"].includes(a) || a.startsWith("ب") || a.startsWith("خط") ? 1 : -1;
+        if (tfc < 0) continue;
+        out.push({ ...base, kind: "mcq", options: ["صح", "خطأ"], correct: tfc, answer_text: "" });
         continue;
       }
       if (options.length !== 4 || options.some((o: string) => !o) || correct < 0) continue;
@@ -194,6 +196,7 @@ ${mcq} سؤال اختيار من متعدد (نوّع بين أنواع mcq_*) 
   let parsed: unknown = null;
   try { parsed = JSON.parse(text); } catch { /* رد مقطوع */ }
   const questions = toRows(parsed);
+  console.log("quizgen kept", questions.length, "of", (parsed as any)?.questions?.length ?? 0, "finish", d.candidates?.[0]?.finishReason);
   if (!questions.length) return reply({ error: "empty" }, 502);
   return reply({ questions, title: lesson.title });
 });
