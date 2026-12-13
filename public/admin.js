@@ -232,7 +232,7 @@
     let autoDesc = '';   // الوصف بيتكتب لوحده من درس المنهج، إلا لو الأدمن كتب وصف بإيده
     f.curr.addEventListener('change', async () => {
       const id = f.curr.value, cur = f.desc.value.trim();
-      if (!id || (cur && cur !== autoDesc)) return;
+      if (!id || (cur && cur !== autoDesc && !confirm('أكتب وصف جديد من الدرس ده بدل الوصف الحالي؟'))) return;
       f.desc.value = ''; f.desc.placeholder = '✨ بكتب الوصف من المنهج…';
       const { ok, d } = await quizgen({ curriculum_id: id, mode: 'desc' }).catch(() => ({}));
       f.desc.placeholder = '';
