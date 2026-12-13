@@ -76,7 +76,9 @@
       const name = box.getAttribute('data-cms-list');
       try {
         if (name === 'plans') {
-          const rows = await get('plans?select=*&is_active=eq.true&order=sort_order.asc,created_at.asc');
+          const [all, grades] = await Promise.all([get('plans?select=*&is_active=eq.true&order=sort_order.asc,created_at.asc'), get('grades?select=name&is_active=eq.true').catch(() => null)]);
+          const shown = grades ? new Set(grades.map((g) => g.name)) : null;   // الصف المخفي: أسعاره مابتظهرش
+          const rows = shown ? all.filter((r) => r.grade === 'all' || shown.has(r.grade)) : all;
           if (rows.length) lists.plans(box, rows, settings);
         } else {
           const rows = await get(`site_items?select=title,body&collection=eq.${encodeURIComponent(name)}&is_visible=eq.true&order=sort_order.asc,created_at.asc`);

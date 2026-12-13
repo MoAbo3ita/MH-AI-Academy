@@ -145,27 +145,38 @@
       sb.from('quiz_attempts').select('score,total').eq('lesson_id', lesson.id).eq('user_id', user.id).order('created_at', { ascending: false }).limit(1)]);
     if (!qs || !qs.length) return null;
     const box = h('section', { class: 'glass-card', style: 'padding:1.2rem;margin-top:1.2rem' });
-    const form = h('form', { novalidate: true }, qs.map((q, i) => h('fieldset', { style: 'border:0;padding:0;margin:0 0 1rem', 'data-q': q.id },
+    const L = ['أ', 'ب', 'ج', 'د', 'هـ', 'و'];
+    const form = h('form', { novalidate: true }, qs.map((q, i) => h('fieldset', { style: 'border:0;padding:0;margin:0 0 1.2rem', 'data-q': q.id, 'data-kind': q.kind || 'mcq' },
       h('legend', { style: 'font-weight:800;margin-bottom:.5rem', text: `${i + 1}. ${q.question}` }),
-      h('div', { class: 'pf-pay', style: 'flex-direction:column;align-items:stretch' }, q.options.map((o, k) => h('label', {}, h('input', { type: 'radio', name: 'q' + i, value: String(k) }), ' ' + o))))));
+      q.code ? h('pre', { class: 'pf-code', text: q.code }) : null,
+      q.kind === 'written'
+        ? h('textarea', { class: 'form-input', rows: '2', maxlength: '500', dir: q.qtype === 'code_output_written' ? 'ltr' : 'auto', placeholder: q.qtype === 'code_output_written' ? 'اكتب الناتج بالظبط' : 'اكتب إجابتك' })
+        : h('div', { class: 'pf-pay', style: 'flex-direction:column;align-items:stretch' }, q.options.map((o, k) => h('label', {}, h('input', { type: 'radio', name: 'q' + i, value: String(k) }), ` ${L[k]}) ${o}`))))));
     const msg = h('p', { class: 'pf-msg', role: 'alert' }), btn = h('button', { class: 'pf-btn', type: 'submit' }, 'سلّم الإجابات');
     form.append(btn, msg);
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const answers = {};
-      $$('fieldset', form).forEach((fs) => { const c = $('input:checked', fs); if (c) answers[fs.dataset.q] = parseInt(c.value, 10); });
+      $$('fieldset', form).forEach((fs) => {
+        if (fs.dataset.kind === 'written') { const t = $('textarea', fs).value.trim(); if (t) answers[fs.dataset.q] = t; }
+        else { const c = $('input:checked', fs); if (c) answers[fs.dataset.q] = parseInt(c.value, 10); }
+      });
       if (Object.keys(answers).length < qs.length && !confirm('في أسئلة لسه ما جاوبتش عليها. تسلّم كده؟')) return;
       btn.disabled = true;
       const { data, error } = await sb.rpc('submit_quiz', { p_lesson: lesson.id, p_answers: answers });
       if (error) { btn.disabled = false; msg.className = 'pf-msg err'; msg.textContent = friendlyError(error); return; }
-      data.results.forEach((r) => {   // تلوين الإجابات: الصح أخضر، واختيارك الغلط أحمر
+      data.results.forEach((r) => {   // الصح أخضر، واختيارك الغلط أحمر، وتحت كل سؤال الإجابة والشرح
         const fs = form.querySelector(`fieldset[data-q="${r.id}"]`); if (!fs) return;
         $$('label', fs).forEach((l, k) => { l.style.borderColor = k === r.correct ? 'rgba(74,222,128,.8)' : k === r.chosen ? 'rgba(248,113,113,.8)' : ''; });
-        $$('input', fs).forEach((x) => { x.disabled = true; });
+        $$('input, textarea', fs).forEach((x) => { x.disabled = true; });
+        const head = !r.graded ? '📝 قارن إجابتك بالإجابة النموذجية' : r.ok ? '✅ إجابة صح' : '❌ إجابة غلط';
+        fs.append(h('div', { class: 'pf-explain ' + (!r.graded ? '' : r.ok ? 'ok' : 'bad') }, h('strong', { text: head }),
+          r.kind === 'written' ? h('div', { dir: 'auto', text: 'الإجابة النموذجية: ' + r.answer_text }) : null,
+          r.explanation ? h('div', { text: '💡 ' + r.explanation }) : null));
       });
-      const pass = data.score * 2 >= data.total;
+      const pass = data.total ? data.score * 2 >= data.total : true;
       msg.className = 'pf-msg ' + (pass ? 'ok' : 'err');
-      msg.textContent = `نتيجتك: ${data.score} من ${data.total}` + (pass ? ' 👏' : ' — راجع الحصة وجرّب تاني');
+      msg.textContent = data.total ? `نتيجتك: ${data.score} من ${data.total}` + (pass ? ' 👏' : ' — راجع الشرح تحت كل سؤال وجرّب تاني') : 'قارن إجاباتك بالإجابات النموذجية تحت كل سؤال 👇';
       btn.textContent = 'حل تاني'; btn.disabled = false; btn.type = 'button'; btn.onclick = () => quizBox(lesson).then((b) => b && box.replaceWith(b));
     });
     box.append(h('h3', { style: 'margin-bottom:.4rem;font-weight:900', text: '📝 اختبار الحصة' }),

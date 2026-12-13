@@ -43,13 +43,16 @@ async function db(path: string) {
 
 async function siteContext(): Promise<string> {
   if (ctxCache.text && Date.now() - ctxCache.at < 10 * 60_000) return ctxCache.text;
-  const [pages, plans, items, texts, contact] = await Promise.all([
+  const [pages, allPlans, items, texts, contact, grades] = await Promise.all([
     Promise.all(PAGES.map((p) => fetch(`${SITE}/${p}.html`).then((r) => (r.ok ? r.text() : "")).catch(() => ""))),
     db("plans?select=name,grade,kind,price_egp,months,details&is_active=eq.true&order=sort_order.asc"),
     db("site_items?select=collection,title,body&is_visible=eq.true&order=collection.asc,sort_order.asc"),
     db("site_content?select=value"),
     db("settings?select=key,value&key=like.contact_*"),
+    db("grades?select=name&is_active=eq.true"),
   ]);
+  const shown = new Set(grades.map((g: any) => g.name));   // الصف المخفي: البوت مايعرفش أسعاره
+  const plans = grades.length ? allPlans.filter((p: any) => p.grade === "all" || shown.has(p.grade)) : allPlans;
   const parts = [
     "## الأسعار والباقات الحالية (من لوحة التحكم — دي الأحدث)",
     ...plans.map((p: any) => `- ${p.name} | ${p.grade === "all" ? "كل الصفوف" : p.grade} | ${p.price_egp} جنيه لمدة ${p.months} شهر${p.details ? ` | ${p.details}` : ""}`),

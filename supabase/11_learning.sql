@@ -40,6 +40,7 @@ revoke all on public.quiz_attempts from anon, authenticated;
 grant select on public.quiz_attempts to authenticated;   -- الإضافة من submit_quiz بس
 
 -- أسئلة الحصة للطالب (من غير الإجابة الصح) — لازم يكون له وصول للحصة
+drop function if exists public.lesson_quiz(uuid);   -- ملف 15 بيغيّر شكلها
 create or replace function public.lesson_quiz(p_lesson uuid)
 returns table (id uuid, question text, options text[])
 language sql stable security definer set search_path = public

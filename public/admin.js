@@ -1,7 +1,7 @@
 (async function () {
   'use strict';
   const M = window.MH; if (!M) return;
-  const { sb, h, $, $$, toast, openModal, friendlyError, requireUser, renderHeader, loadSettings, normalizeVideo, detectProvider, PHONE_RE, uuid, GRADES, fmtDate, gradeLabel } = M;
+  const { sb, h, $, $$, toast, openModal, friendlyError, requireUser, renderHeader, loadSettings, normalizeVideo, detectProvider, PHONE_RE, uuid, GRADES, fmtDate, gradeLabel, CFG } = M;
 
   const ctxP = requireUser({ admin: true });   // البروفايل بيتحمّل بالتوازي مع باقي البيانات (أسرع)
 
@@ -189,13 +189,14 @@
     const f = {
       title: h('input', { class: 'form-input', type: 'text', maxlength: '140', value: it ? it.title : '' }),
       desc: h('textarea', { class: 'form-input', maxlength: '600' }, it ? it.description : ''),
-      grade: h('select', { class: 'form-input' }, h('option', { value: 'all' }, 'كل الصفوف'), ...gradeNames().map((g) => h('option', { value: g }, g))),
+      // كل حصة/ملف على صف واحد؛ «كل الصفوف» بتفضل بس للحاجات القديمة اللي معمولة كده
+      grade: h('select', { class: 'form-input' }, it && it.grade === 'all' ? h('option', { value: 'all' }, 'كل الصفوف') : null, ...gradeNames().map((g) => h('option', { value: g }, g))),
       access: h('select', { class: 'form-input' }, h('option', { value: 'paid' }, 'مدفوع (شراء فردي فقط)'), h('option', { value: 'both' }, '⭐ شراء فردي + مفتوح للمشتركين'), h('option', { value: 'subscribers' }, '⭐ للمشتركين فقط (بدون شراء فردي)'), h('option', { value: 'free' }, 'مجاني لكل الطلاب المسجّلين')),
       pub: h('input', { type: 'checkbox' }),
       price: h('input', { class: 'form-input', type: 'number', min: '0', step: '1', value: it ? it.price_egp : numberOr(settings.default_lesson_price, 85) }),
       sort: h('input', { class: 'form-input', type: 'number', step: '1', value: it ? it.sort_order : 0 })
     };
-    f.grade.value = it ? it.grade : 'all'; f.access.value = it ? accessOf(it) : 'paid'; f.pub.checked = it ? it.is_published : true;
+    f.grade.value = it ? it.grade : gradeNames()[0]; f.access.value = it ? accessOf(it) : 'paid'; f.pub.checked = it ? it.is_published : true;
     const sync = () => { f.price.disabled = !['paid', 'both'].includes(f.access.value); }; f.access.addEventListener('change', sync); sync();
     return f;
   };
@@ -225,6 +226,10 @@
     f.file.addEventListener('change', syncB); f.pdf.addEventListener('change', syncB); f.access.addEventListener('change', syncB); syncB();
     f.hw = h('textarea', { class: 'form-input', maxlength: '2000', placeholder: 'مثال: حل تمارين صفحة 12 وارفع صورة الحل' }, it && it.homework ? it.homework : '');
     f.video.addEventListener('input', () => { const d = detectProvider(f.video.value); if (d) f.prov.value = d; });
+    f.curr = h('select', { class: 'form-input' }, h('option', { value: '' }, 'بدون (هكتب الأسئلة بإيدي)'));
+    const currField = field('📚 درس المنهج', f.curr, 'لو اخترت درس، أول ما تحفظ الحصة هيتعمل امتحان 20 سؤال تلقائي من المذكرة بنظامك، وتقدر تراجعه وتعدّله.');
+    currField.hidden = true;
+    loadCurr().then((list) => { if (!list.length) return; list.forEach((c) => f.curr.append(h('option', { value: c.id }, `${c.grade} — الوحدة ${c.unit}: ${c.title}`))); f.curr.value = (it && it.curriculum_id) || ''; currField.hidden = false; });
     const msg = h('p', { class: 'pf-msg', role: 'alert' }), btn = h('button', { class: 'pf-btn', type: 'submit', style: 'width:100%' }, 'حفظ');
     const form = h('form', { novalidate: true },
       field('عنوان الحصة', f.title), field('الوصف (اختياري)', f.desc), h('div', { class: 'pf-row' }, field('الصف', f.grade), field('المدة بالدقائق', f.dur)),
@@ -234,6 +239,7 @@
       h('div', { class: 'pf-row' }, field(own ? 'استبدال ملف الحصة (اختياري)' : 'ملف PDF للحصة (اختياري)', f.file, 'حتى 50MB'), field('سعر الملف (جنيه)', f.filePrice, 'بيتباع لوحده بالسعر ده')),
       h('div', { class: 'pf-row' }, field('أو اربط ملف جاهز من قسم الملفات', f.pdf), field('سعر الباقة (حصة + ملف)', f.bundle, 'اتركه فارغًا لو مفيش باقة. لازم يكون في ملف.')),
       field('📥 الواجب (اختياري)', f.hw, 'لو كتبت واجب، الطالب هيقدر يرفع ملف الحل (PDF أو صورة) من جوه الحصة، وانت تصححه من تبويب «الواجبات».'),
+      currField,
       h('label', { class: 'pf-check' }, f.pub, 'منشورة (ظاهرة للطلاب)'), h('br'), btn, msg);
     if (it) sb.from('lesson_media').select('*').eq('lesson_id', it.id).maybeSingle().then(({ data }) => { if (data) f.prov.value = data.provider; });
     const m = openModal({ title: it ? 'تعديل حصة' : 'حصة جديدة', body: form, wide: true });
@@ -250,6 +256,8 @@
       const hasB = hasFile() && f.bundle.value !== '' && !f.bundle.disabled;
       const row = { ...rowFrom(f, title), duration_minutes: f.dur.value ? numberOr(f.dur.value, null) : null, bundle_price_egp: hasB ? numberOr(f.bundle.value, null) : null };
       if (f.hw.value.trim() || (it && it.homework)) row.homework = f.hw.value.trim() || null;   // بنبعته بس لو فيه واجب (عشان الحفظ يشتغل حتى قبل تشغيل ملف 11)
+      if (!currField.hidden) row.curriculum_id = f.curr.value || null;
+      const newCurr = row.curriculum_id && row.curriculum_id !== (it && it.curriculum_id);
       btn.disabled = true; msg.className = 'pf-msg'; msg.textContent = file ? 'جارٍ رفع الملف…' : 'جارٍ الحفظ…';
       let newPath = null, newPdfId = null, oldOwnPath = null;
       try {
@@ -276,6 +284,7 @@
           if (mm.error) { if (!it) await sb.from('lessons').delete().eq('id', id); throw mm.error; }
         } else if (it) { await sb.from('lesson_media').update({ provider: f.prov.value }).eq('lesson_id', id); }
         m.close(); toast('تم الحفظ ✅'); await loadCatalog(); render();
+        if (newCurr) autoQuiz({ ...row, id });
       } catch (err) {
         if (newPdfId) await sb.from('pdf_files').delete().eq('id', newPdfId);
         if (newPath) await sb.storage.from('pdfs').remove([newPath]);
@@ -316,38 +325,122 @@
     });
   }
 
-  /* =============== اختبار الحصة (أسئلة اختيار من متعدد) =============== */
+  /* =============== اختبار الحصة (اختيار + مكتوب + شرح) — والتوليد التلقائي من المنهج =============== */
+  const QTYPES = { mcq_concept: 'اختيار – مفهوم', mcq_code_output: 'اختيار – ناتج كود', mcq_application: 'اختيار – موقف تطبيقي', mcq_compare: 'اختيار – مقارنة',
+    mcq_error: 'اختيار – اكتشاف الخطأ', mcq_judgment: 'اختيار – الحكم على عبارة', mcq_calculation: 'اختيار – حساب',
+    short_definition: 'مقالي – عرّف', short_list: 'مقالي – اذكر', short_function: 'مقالي – وظيفة', code_output_written: 'كود – اكتب الناتج' };
+  const LETTERS = ['أ', 'ب', 'ج', 'د', 'هـ', 'و'];
+  let currCache = null;
+  const loadCurr = async () => {
+    if (currCache) return currCache;
+    const { data, error } = await sb.from('curriculum').select('id,grade,unit,title,sort_order').order('sort_order').order('created_at');
+    return (currCache = error ? [] : data || []);   // قبل تشغيل ملف 15 الجدول مش موجود: نخفي الخيار
+  };
+  async function genQuestions(curriculumId, count) {
+    const { data } = await sb.auth.getSession();
+    const r = await fetch(CFG.SUPABASE_URL + '/functions/v1/quizgen', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: CFG.SUPABASE_KEY, Authorization: 'Bearer ' + (data && data.session ? data.session.access_token : CFG.SUPABASE_KEY) },
+      body: JSON.stringify({ curriculum_id: curriculumId, count }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !Array.isArray(d.questions)) throw new Error({ busy: 'الذكاء الاصطناعي عليه ضغط دلوقتي، جرّب كمان دقيقة.', forbidden: 'لازم تكون داخل بحساب الأدمن.', not_configured: 'مفتاح Gemini مش متظبط.' }[d.error] || 'ماقدرتش أعمل الأسئلة، جرّب تاني.');
+    return d.questions;
+  }
+  const saveQuestions = (lessonId, qs, start) => sb.from('quiz_questions').insert(qs.map((q, i) => ({ lesson_id: lessonId, question: q.question, kind: q.kind, qtype: q.qtype, level: q.level || '',
+    code: q.code || '', options: q.kind === 'mcq' ? q.options : null, correct: q.kind === 'mcq' ? q.correct : null, answer_text: q.answer_text || '', explanation: q.explanation || '', sort_order: (start + i + 1) * 10 })));
+  // بعد حفظ حصة مربوطة بدرس من المنهج: لو مفيهاش أسئلة، نعمل الامتحان لوحده
+  async function autoQuiz(lesson) {
+    const { count } = await sb.from('quiz_questions').select('id', { count: 'exact', head: true }).eq('lesson_id', lesson.id);
+    if (count) return;
+    toast('⏳ بعمل امتحان الحصة من المذكرة… (حوالي دقيقة)');
+    try {
+      const qs = await genQuestions(lesson.curriculum_id, 20);
+      const r = await saveQuestions(lesson.id, qs, 0); if (r.error) throw r.error;
+      toast(`✅ اتعمل ${qs.length} سؤال لـ «${lesson.title}». راجعهم.`); quizEditor(lesson);
+    } catch (e) { toast(e.message || friendlyError(e), 'err'); }
+  }
+  const qView = (q, extra) => h('div', { class: 'glass-card', style: 'padding:1rem;margin-bottom:.8rem' },
+    h('div', { class: 'pf-meta' }, h('span', { class: 'pf-badge info', text: QTYPES[q.qtype] || (q.kind === 'written' ? 'مكتوب' : 'اختيار') }), q.level ? h('span', { class: 'pf-badge', text: q.level }) : null),
+    h('strong', { style: 'display:block;margin-top:.4rem', text: q.question }),
+    q.code ? h('pre', { class: 'pf-code', dir: 'ltr', text: q.code }) : null,
+    q.kind === 'written' ? h('p', { style: 'color:#4ade80;font-weight:700;margin:.4rem 0', text: 'الإجابة النموذجية: ' + q.answer_text })
+      : h('ol', { style: 'margin:.5rem 1.5rem;list-style:none' }, (q.options || []).map((o, k) => h('li', { style: k === q.correct ? 'color:#4ade80;font-weight:800' : '', text: `${LETTERS[k]}) ${o}` + (k === q.correct ? ' ✓' : '') }))),
+    q.explanation ? h('p', { class: 'pf-sub', style: 'margin:.2rem 0', text: '💡 ' + q.explanation }) : null, extra || null);
+
   async function quizEditor(lesson) {
     const list = h('div', {}, h('p', { class: 'pf-loading', text: 'جارٍ التحميل…' }));
-    const m = openModal({ title: '📝 اختبار: ' + lesson.title, body: h('div', {}, h('p', { class: 'pf-sub', text: 'الاختبار اختياري للطالب ومش بيقفل الحصة اللي بعدها. التصحيح على السيرفر والإجابة الصح مش بتوصل للطالب قبل ما يسلّم.' }), list), wide: true });
+    const m = openModal({ title: '📝 اختبار: ' + lesson.title, body: h('div', {}, h('p', { class: 'pf-sub', text: 'الاختبار اختياري للطالب. الاختيار و«اكتب الناتج» بيتصححوا على السيرفر، والمقالي الطالب بيقارنه بالإجابة النموذجية. الإجابات والشرح بيظهروا للطالب بعد ما يسلّم بس.' }), list), wide: true });
     const draw = async () => {
       const { data, error } = await sb.from('quiz_questions').select('*').eq('lesson_id', lesson.id).order('sort_order').order('created_at');
       if (error) return list.replaceChildren(h('p', { class: 'pf-empty', text: friendlyError(error) }));
       list.replaceChildren(
-        ...data.map((q, i) => h('div', { class: 'glass-card', style: 'padding:1rem;margin-bottom:.8rem' },
-          h('strong', { text: `${i + 1}. ${q.question}` }),
-          h('ol', { style: 'margin:.5rem 1.5rem' }, q.options.map((o, k) => h('li', { style: k === q.correct ? 'color:#4ade80;font-weight:800' : '', text: o + (k === q.correct ? ' ✓' : '') }))),
-          h('div', { class: 'pf-actions' },
-            h('button', { class: 'pf-btn ghost sm', type: 'button', onclick: () => qForm(q) }, 'تعديل'),
-            h('button', { class: 'pf-btn danger sm', type: 'button', onclick: async () => { if (!confirm('حذف السؤال؟')) return; const r = await sb.from('quiz_questions').delete().eq('id', q.id); if (r.error) return fail(r.error); draw(); } }, 'حذف')))),
-        data.length ? null : h('p', { class: 'pf-empty', text: 'مفيش أسئلة لسه. الحصة من غير اختبار.' }),
-        h('button', { class: 'pf-btn', type: 'button', onclick: () => qForm(null, data.length) }, '＋ سؤال جديد'));
+        h('div', { class: 'pf-actions', style: 'margin:0 0 .8rem' },
+          h('button', { class: 'pf-btn', type: 'button', onclick: () => genModal(data.length) }, '✨ ولّد أسئلة تلقائي'),
+          h('button', { class: 'pf-btn ghost', type: 'button', onclick: () => qForm(null, data.length) }, '＋ سؤال بإيدي'),
+          data.length ? h('button', { class: 'pf-btn danger', type: 'button', onclick: async () => { if (!confirm(`حذف كل الأسئلة (${data.length})؟`)) return; const r = await sb.from('quiz_questions').delete().eq('lesson_id', lesson.id); if (r.error) return fail(r.error); draw(); } }, 'حذف الكل') : null),
+        ...data.map((q) => qView(q, h('div', { class: 'pf-actions' },
+          h('button', { class: 'pf-btn ghost sm', type: 'button', onclick: () => qForm(q) }, 'تعديل'),
+          h('button', { class: 'pf-btn danger sm', type: 'button', onclick: async () => { if (!confirm('حذف السؤال؟')) return; const r = await sb.from('quiz_questions').delete().eq('id', q.id); if (r.error) return fail(r.error); draw(); } }, 'حذف')))),
+        data.length ? null : h('p', { class: 'pf-empty', text: 'مفيش أسئلة لسه. الحصة من غير اختبار.' }));
+    };
+    const genModal = async (count) => {
+      const curr = await loadCurr();
+      if (!curr.length) return toast('مفيش منهج متسجل لسه. ابعت المذكرة للمطوّر يضيفها.', 'err');
+      const sel = h('select', { class: 'form-input' }, curr.map((c) => h('option', { value: c.id }, `${c.grade} — الوحدة ${c.unit}: ${c.title}`)));
+      if (lesson.curriculum_id) sel.value = lesson.curriculum_id;
+      const n = h('input', { class: 'form-input', type: 'number', min: '5', max: '30', value: '20' });
+      const msg = h('p', { class: 'pf-msg', role: 'alert' }), out = h('div'), btn = h('button', { class: 'pf-btn', type: 'submit', style: 'width:100%' }, '✨ ولّد');
+      const form = h('form', { novalidate: true }, field('من درس', sel), field('عدد الأسئلة', n, 'نظامك: 70% اختيار من متعدد و30% مقالي/كود مكتوب.'), btn, msg);
+      const gm = openModal({ title: '✨ توليد أسئلة من المذكرة', body: h('div', {}, form, out), wide: true });
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault(); btn.disabled = true; out.replaceChildren(); msg.className = 'pf-msg'; msg.textContent = '⏳ بيقرا الدرس ويكتب الأسئلة… (حوالي دقيقة)';
+        try {
+          const qs = await genQuestions(sel.value, parseInt(n.value, 10) || 20);
+          msg.textContent = `اتعمل ${qs.length} سؤال. شيل علامة ✓ من أي سؤال مش عاجبك، وبعدين احفظ.`;
+          const checks = qs.map(() => { const c = h('input', { type: 'checkbox' }); c.checked = true; return c; });
+          const save = h('button', { class: 'pf-btn', type: 'button', style: 'width:100%' }, 'حفظ المختار');
+          save.onclick = async () => {
+            const pick = qs.filter((_, i) => checks[i].checked); if (!pick.length) return toast('اختار سؤال واحد على الأقل', 'err');
+            save.disabled = true; const r = await saveQuestions(lesson.id, pick, count); if (r.error) { save.disabled = false; return fail(r.error); }
+            gm.close(); toast(`تم حفظ ${pick.length} سؤال ✅`); draw();
+          };
+          out.replaceChildren(...qs.map((q, i) => qView(q, h('label', { class: 'pf-check' }, checks[i], 'ضيف السؤال ده'))), save);
+        } catch (err) { msg.className = 'pf-msg err'; msg.textContent = err.message; }
+        btn.disabled = false;
+      });
     };
     const qForm = (q, count) => {
+      const kind = h('select', { class: 'form-input' }, h('option', { value: 'mcq' }, 'اختيار من متعدد'), h('option', { value: 'written' }, 'مكتوب (مقالي / اكتب الناتج)'));
+      const qtype = h('select', { class: 'form-input' }, Object.entries(QTYPES).map(([v, l]) => h('option', { value: v }, l)));
       const question = h('textarea', { class: 'form-input', maxlength: '1000', style: 'min-height:70px' }, q ? q.question : '');
-      const opts = h('textarea', { class: 'form-input', style: 'min-height:110px', placeholder: 'اختيار في كل سطر (من 2 لـ 6)' }, q ? q.options.join('\n') : '');
-      const correct = h('input', { class: 'form-input', type: 'number', min: '1', max: '6', value: q ? q.correct + 1 : 1 });
+      const code = h('textarea', { class: 'form-input', maxlength: '3000', dir: 'ltr', style: 'min-height:70px;font-family:monospace', placeholder: 'اختياري' }, q ? q.code : '');
+      const opts = h('textarea', { class: 'form-input', style: 'min-height:110px', placeholder: 'اختيار في كل سطر (من 2 لـ 6)' }, q && q.options ? q.options.join('\n') : '');
+      const correct = h('input', { class: 'form-input', type: 'number', min: '1', max: '6', value: q && q.correct != null ? q.correct + 1 : 1 });
+      const answer = h('textarea', { class: 'form-input', maxlength: '1500', style: 'min-height:60px' }, q ? q.answer_text : '');
+      const expl = h('textarea', { class: 'form-input', maxlength: '1500', style: 'min-height:60px', placeholder: 'بيظهر للطالب بعد ما يسلّم' }, q ? q.explanation : '');
+      kind.value = q ? q.kind : 'mcq'; qtype.value = q ? q.qtype : 'mcq_concept';
+      const mcqBox = h('div', {}, field('الاختيارات', opts, 'كل اختيار في سطر لوحده.'), field('رقم الإجابة الصح', correct, '1 = أول سطر'));
+      const wBox = h('div', {}, field('الإجابة النموذجية', answer, 'في «اكتب الناتج» الطالب لازم يكتب الناتج ده بالظبط (المسافات مش فارقة).'));
+      const sync = () => { mcqBox.hidden = kind.value !== 'mcq'; wBox.hidden = kind.value === 'mcq'; };
+      kind.addEventListener('change', sync); sync();
       const msg = h('p', { class: 'pf-msg', role: 'alert' }), btn = h('button', { class: 'pf-btn', type: 'submit', style: 'width:100%' }, 'حفظ');
-      const form = h('form', { novalidate: true }, field('السؤال', question), field('الاختيارات', opts, 'كل اختيار في سطر لوحده.'), field('رقم الإجابة الصح', correct, '1 = أول سطر'), btn, msg);
-      const fm = openModal({ title: q ? 'تعديل سؤال' : 'سؤال جديد', body: form });
+      const form = h('form', { novalidate: true }, h('div', { class: 'pf-row' }, field('الشكل', kind), field('النوع', qtype)), field('السؤال', question), field('كود (اختياري)', code), mcqBox, wBox, field('💡 الشرح', expl), btn, msg);
+      const fm = openModal({ title: q ? 'تعديل سؤال' : 'سؤال جديد', body: form, wide: true });
       form.addEventListener('submit', async (e) => {
         e.preventDefault(); msg.className = 'pf-msg err';
-        const options = opts.value.split('\n').map((x) => x.trim()).filter(Boolean), c = parseInt(correct.value, 10) - 1;
         if (question.value.trim().length < 2) return (msg.textContent = 'اكتب السؤال.');
-        if (options.length < 2 || options.length > 6) return (msg.textContent = 'الاختيارات لازم من 2 لـ 6.');
-        if (!(c >= 0 && c < options.length)) return (msg.textContent = `رقم الإجابة الصح لازم من 1 لـ ${options.length}.`);
+        const row = { lesson_id: lesson.id, question: question.value.trim(), kind: kind.value, qtype: qtype.value, code: code.value.replace(/\s+$/, ''), explanation: expl.value.trim() };
+        if (kind.value === 'mcq') {
+          const options = opts.value.split('\n').map((x) => x.trim()).filter(Boolean), c = parseInt(correct.value, 10) - 1;
+          if (options.length < 2 || options.length > 6) return (msg.textContent = 'الاختيارات لازم من 2 لـ 6.');
+          if (!(c >= 0 && c < options.length)) return (msg.textContent = `رقم الإجابة الصح لازم من 1 لـ ${options.length}.`);
+          Object.assign(row, { options, correct: c, answer_text: '' });
+        } else {
+          if (!answer.value.trim()) return (msg.textContent = 'اكتب الإجابة النموذجية.');
+          Object.assign(row, { options: null, correct: null, answer_text: answer.value.trim() });
+        }
         btn.disabled = true;
-        const row = { lesson_id: lesson.id, question: question.value.trim(), options, correct: c };
         const r = q ? await sb.from('quiz_questions').update(row).eq('id', q.id) : await sb.from('quiz_questions').insert({ ...row, sort_order: (count + 1) * 10 });
         if (r.error) { btn.disabled = false; msg.textContent = friendlyError(r.error); return; }
         fm.close(); draw();
@@ -521,6 +614,41 @@
         s.multi_device.length ? h('ul', { style: 'margin:0 1.2rem' }, s.multi_device.map((x) => h('li', { text: `${x.name} (${x.phone}) — ${x.devices} أجهزة` }))) : h('p', { class: 'pf-empty', text: 'مفيش حاجة مريبة ✅' })));
   }
 
+  /* =============== تقرير طالب: الحصص اللي اتفرج عليها + الامتحانات وغلطاته =============== */
+  async function studentReport(p) {
+    const body = h('div', {}, h('p', { class: 'pf-loading', text: 'جارٍ التحميل…' }));
+    openModal({ title: '📊 ' + (p.full_name || 'طالب'), body, wide: true });
+    const [{ data: views }, { data: atts, error }] = await Promise.all([
+      sb.from('lesson_views').select('lesson_id,views,last_viewed_at').eq('user_id', p.id),
+      sb.from('quiz_attempts').select('lesson_id,score,total,answers,created_at').eq('user_id', p.id).order('created_at', { ascending: false })]);
+    if (error) return body.replaceChildren(h('p', { class: 'pf-empty', text: friendlyError(error) }));
+    const mine = lessons.filter((l) => l.is_published && (l.grade === 'all' || l.grade === p.grade));
+    const title = (id) => (lessons.find((l) => l.id === id) || {}).title || 'حصة محذوفة';
+    const seen = new Set((views || []).map((v) => v.lesson_id));
+    const latest = {}; (atts || []).forEach((a) => { if (!latest[a.lesson_id]) latest[a.lesson_id] = { ...a, tries: 0 }; latest[a.lesson_id].tries++; });
+    const ids = Object.keys(latest);
+    const { data: qs } = ids.length ? await sb.from('quiz_questions').select('id,lesson_id,question,kind,qtype,options,correct,answer_text,sort_order').in('lesson_id', ids) : { data: [] };
+    const L = ['أ', 'ب', 'ج', 'د', 'هـ', 'و'];
+    const wrongOf = (a) => (qs || []).filter((q) => q.lesson_id === a.lesson_id).sort((x, y) => x.sort_order - y.sort_order).map((q) => {
+      const g = a.answers ? a.answers[q.id] : undefined;
+      if (q.kind === 'mcq') return Number(g) === q.correct ? null : { q: q.question, got: g == null ? 'ما جاوبش' : `${L[g] || '?'}) ${(q.options || [])[g] || ''}`, right: `${L[q.correct]}) ${q.options[q.correct]}` };
+      if (q.qtype !== 'code_output_written') return null;   // المقالي مش بيتصحح
+      const norm = (t) => String(t || '').replace(/\s+/g, '').replace(/"/g, "'").toLowerCase();
+      return norm(g) === norm(q.answer_text) ? null : { q: q.question, got: g == null ? 'ما جاوبش' : String(g), right: q.answer_text };
+    }).filter(Boolean);
+    const sec = (t, ...k) => h('section', { class: 'glass-card', style: 'padding:1rem;margin-bottom:.8rem' }, h('h3', { style: 'font-weight:900;margin-bottom:.5rem', text: t }), ...k);
+    body.replaceChildren(
+      h('div', { class: 'pf-stats' },
+        h('div', { class: 'glass-card pf-stat' }, h('small', { text: 'الحصص اللي اتفرج عليها' }), h('strong', { text: `${mine.filter((l) => seen.has(l.id)).length} من ${mine.length}` })),
+        h('div', { class: 'glass-card pf-stat' }, h('small', { text: 'امتحانات حلها' }), h('strong', { text: String(ids.length) })),
+        h('div', { class: 'glass-card pf-stat' }, h('small', { text: 'متوسط الدرجات' }), h('strong', { text: ids.length ? Math.round(100 * ids.reduce((s, k) => s + (latest[k].total ? latest[k].score / latest[k].total : 0), 0) / ids.length) + '%' : '—' }))),
+      sec('📝 الامتحانات (آخر محاولة)', ids.length ? h('div', {}, ids.map((k) => { const a = latest[k], w = wrongOf(a);
+        return h('details', { style: 'margin-bottom:.6rem' }, h('summary', { style: 'cursor:pointer;font-weight:800', text: `${title(k)} — ${a.score} من ${a.total} (${a.tries} محاولة، ${fmtDate(a.created_at)})` }),
+          w.length ? h('ul', { style: 'margin:.4rem 1.2rem' }, w.map((x) => h('li', { style: 'margin-bottom:.4rem' }, h('div', { text: x.q }), h('small', { style: 'color:#f87171', text: 'جاوب: ' + x.got }), h('br'), h('small', { style: 'color:#4ade80', text: 'الصح: ' + x.right }))))
+            : h('p', { class: 'pf-sub', text: 'مفيش غلطات في الأسئلة اللي بتتصحح 👏' })); })) : h('p', { class: 'pf-empty', text: 'لسه ما حلش أي امتحان.' })),
+      sec('🎬 الحصص', h('ul', { style: 'margin:0 1.2rem' }, mine.map((l) => h('li', { style: seen.has(l.id) ? '' : 'opacity:.6', text: (seen.has(l.id) ? '✅ ' : '⬜ ') + l.title })))));
+  }
+
   /* =============== الطلاب =============== */
   async function renderStudents() {
     toolbar.replaceChildren(); loading();
@@ -540,6 +668,7 @@
           h('td', {}, active ? h('span', { class: 'pf-badge ok', text: 'حتى ' + new Date(p.subscribed_until).toLocaleDateString('ar-EG-u-nu-latn') }) : h('span', { class: 'pf-badge off', text: 'غير مشترك' })),
           h('td', {}, progress[p.id] ? h('span', { class: 'pf-badge info', text: `شاهد ${progress[p.id].watched} من ${progress[p.id].total} حصة` }) : h('span', { class: 'pf-badge off', text: '—' })),
           h('td', {}, h('div', { class: 'pf-actions', style: 'padding:0;margin:0' },
+            h('button', { class: 'pf-btn ghost sm', type: 'button', onclick: () => studentReport(p) }, '📊 التقرير'),
             p.parent_phone ? h('button', { class: 'pf-btn ghost sm', type: 'button', onclick: () => parentReport(p) }, '📲 تقرير ولي الأمر') : null,
             h('button', { class: 'pf-btn ghost sm', type: 'button', onclick: () => { const m = parseInt(prompt('عدد شهور الاشتراك اللي هتضيفها:', '1'), 10); if (!Number.isFinite(m)) return; if (m < 1 || m > 12) return toast('عدد الشهور بين 1 و 12', 'err'); subRpc('grant_subscription', { p_user: p.id, p_months: m }, 'تم تمديد الاشتراك ✅'); } }, '＋ اشتراك'),
             active ? h('button', { class: 'pf-btn danger sm', type: 'button', onclick: () => { const why = prompt(`سبب إلغاء اشتراك "${p.full_name}" (هيوصله على الإيميل):`, ''); if (why === null) return; subRpc('revoke_subscription', { p_user: p.id, p_reason: why.trim() }, 'تم إلغاء الاشتراك وإبلاغ الطالب'); } }, 'إلغاء') : null)));

@@ -1,0 +1,172 @@
+// دالة quizgen: بتولّد أسئلة امتحان لدرس من المنهج (جدول curriculum) بنظام المستر، بـ Google Gemini.
+// للأدمن بس. مابتحفظش حاجة: بترجّع الأسئلة، ولوحة التحكم هي اللي بتحفظها.
+// Secrets: GEMINI_API_KEY (نفس مفتاح الشات بوت). اختياري: QUIZ_MODEL.
+const env = (k: string, d = "") => Deno.env.get(k) ?? d;
+const DB = env("SUPABASE_URL");
+const SERVICE = env("SUPABASE_SERVICE_ROLE_KEY");
+const ANON = env("SUPABASE_ANON_KEY");
+const MODEL = env("QUIZ_MODEL", "gemini-3.5-flash-lite");
+const GEMINI = env("GEMINI_URL", "https://generativelanguage.googleapis.com");
+
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const reply = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
+
+export const MCQ_TYPES = ["mcq_concept", "mcq_code_output", "mcq_application", "mcq_compare", "mcq_error", "mcq_judgment", "mcq_calculation"];
+export const WRITTEN_TYPES = ["short_definition", "short_list", "short_function", "code_output_written"];
+const LETTERS = ["أ", "ب", "ج", "د"];
+
+// نظام المستر (من ملف AI-question-generator-reference)
+const RULES = `إنت بتكتب أسئلة امتحان لمنهج "الكمبيوتر وتكنولوجيا المعلومات" من مذكرة م. محمد هاني.
+## القواعد
+1. اكتب الأسئلة بالعربية الفصحى البسيطة، والأكواد والمصطلحات البرمجية بالإنجليزية كما هي في بايثون.
+2. التزم بمحتوى المذكرة اللي تحت فقط ولا تضف معلومات من خارج المنهج.
+3. ركّز على الأهم: التعريفات، الخطوات، الفروق، الدوال، أخطاء الكود، والأمثلة المذكورة في الدرس.
+4. سؤال الاختيار من متعدد له 4 اختيارات بالضبط (أ، ب، ج، د) وإجابة واحدة صحيحة فقط. اكتب نص الاختيار من غير الحرف.
+5. الاختيارات الخاطئة تكون مقنعة ومن نفس المجال، وليست سخيفة أو واضحة الخطأ.
+6. وزّع مكان الإجابة الصحيحة بين أ و ب و ج و د ولا تجعلها في نفس المكان دائمًا.
+7. أي سؤال فيه كود: كود Python صحيح قابل للتشغيل (إلا في سؤال اكتشاف الخطأ)، والإجابة = ناتج التشغيل الفعلي. نفّذ الكود في دماغك سطر سطر قبل ما تكتب الإجابة.
+8. لا تكرر نفس الفكرة بأرقام مختلفة.
+9. نوّع بين المستويات: تذكر، فهم، تطبيق.
+10. كل سؤال له شرح مبسط بالعامية المصرية الخفيفة في سطر أو سطرين يوضح ليه الإجابة دي صح.
+11. في الأسئلة المقالية: الإجابة النموذجية مختصرة ومطابقة لنص المذكرة.
+12. الكود يتكتب في حقل code لوحده (مش جوه نص السؤال)، والأسئلة اللي مفيهاش كود سيب code فاضي.
+13. في المذكرة ممكن تلاقي حروف عربي متقطعة بمسافات (زي "التف كير")؛ اقراها صح واكتبها صح.
+## الأنواع
+- mcq_concept: اختيار – مفهوم أو تعريف.
+- mcq_code_output: اختيار – ناتج كود Python قصير (2–7 أسطر).
+- mcq_application: اختيار – موقف من الحياة أو برنامج والطالب يحدد المهارة/النوع/الإجراء.
+- mcq_compare: اختيار – الفرق بين مفهومين.
+- mcq_error: اختيار – كود به خطأ والمطلوب سببه.
+- mcq_judgment: اختيار – عبارة بين «» والطالب يحكم صح/خطأ مع السبب.
+- mcq_calculation: اختيار – تعويض في معادلة من المنهج.
+- short_definition: مقالي – عرّف.
+- short_list: مقالي – اذكر خطوات/عناصر.
+- short_function: مقالي – وظيفة دالة/كلمة مفتاحية/رمز.
+- code_output_written: كود – الطالب يكتب الناتج بنفسه (answer_text = الناتج بالظبط زي ما بايثون بيطبعه).
+## أمثلة معتمدة (قلّد الأسلوب والمستوى)
+- mcq_concept: "ما المصطلح الذي يعبر عن التركيز على المعلومات المهمة واستبعاد التفاصيل غير الضرورية؟" [الخوارزمية، تحليل المشكلة، التجريد، التعرف على الأنماط] الإجابة ج. الشرح: "التجريد معناه نركّز على المهم ونسيب التفاصيل اللي مش هتفرق في الحل."
+- mcq_code_output: "ما النتيجة المتوقعة للكود التالي؟" code: total = 0 / for i in range(1, 4): total += i / print(total) — [3، 6، 10، 4] الإجابة ب. الشرح: "range(1, 4) بتطلع 1 و 2 و 3، والمجموع 6."
+- mcq_error: "ما الخطأ في الكود التالي؟" code: def add(a, b): return a + b / result = add(5) — الإجابة: نقص معامل.
+- mcq_judgment: "«التفكير الحاسوبي مهارة تقتصر على مبرمجي الكمبيوتر فقط»." الإجابة: خطأ، هي أسلوب منظم نستخدمه في حل مشكلاتنا اليومية.
+- short_list: "اذكر خطوات حل المشكلة." answer_text: "1) فهم المشكلة 2) تحديد المدخلات والمخرجات 3) وضع خطوات الحل 4) تحويل الحل إلى كود 5) اختبار الحل."
+- code_output_written: code: names = ["Ahmed", "Ali"] / names.append("Sara") / print(names) — answer_text: "['Ahmed', 'Ali', 'Sara']".`;
+
+const SCHEMA = {
+  type: "OBJECT",
+  properties: {
+    questions: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          type: { type: "STRING", enum: [...MCQ_TYPES, ...WRITTEN_TYPES] },
+          level: { type: "STRING", enum: ["تذكر", "فهم", "تطبيق"] },
+          question: { type: "STRING" },
+          code: { type: "STRING" },
+          options: { type: "ARRAY", items: { type: "STRING" } },
+          answer: { type: "STRING", description: "حرف الإجابة الصحيحة أ/ب/ج/د لأسئلة الاختيار، وفاضي للمقالي" },
+          answer_text: { type: "STRING", description: "الإجابة النموذجية للمقالي والكود المكتوب، وفاضي للاختيار" },
+          explanation: { type: "STRING" },
+        },
+        required: ["type", "level", "question", "explanation"],
+      },
+    },
+  },
+  required: ["questions"],
+};
+
+// بنحوّل رد Gemini لصفوف جاهزة لجدول quiz_questions، ونرمي أي سؤال شكله غلط
+export function toRows(raw: unknown): any[] {
+  const list = (raw as any)?.questions;
+  if (!Array.isArray(list)) return [];
+  const s = (v: unknown, n: number) => String(v ?? "").trim().slice(0, n);
+  const out: any[] = [];
+  for (const q of list) {
+    const type = s(q?.type, 40), question = s(q?.question, 1000), explanation = s(q?.explanation, 1500);
+    const base = { qtype: type, level: s(q?.level, 20), question, code: s(q?.code, 3000), explanation };
+    if (question.length < 2) continue;
+    if (MCQ_TYPES.includes(type)) {
+      const options = Array.isArray(q.options) ? q.options.map((o: unknown) => s(o, 500).replace(/^[أبجد][\)\-.:]\s*/, "")) : [];
+      const correct = LETTERS.indexOf(s(q.answer, 5).charAt(0));
+      if (options.length !== 4 || options.some((o: string) => !o) || correct < 0) continue;
+      out.push({ ...base, kind: "mcq", options, correct, answer_text: "" });
+    } else if (WRITTEN_TYPES.includes(type)) {
+      const answer_text = s(q.answer_text, 1500);
+      if (!answer_text) continue;
+      out.push({ ...base, kind: "written", options: null, correct: null, answer_text });
+    }
+  }
+  return out;
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
+  if (req.method !== "POST") return reply({ error: "method" }, 405);
+
+  // الأدمن بس: بنسأل قاعدة البيانات is_admin() بتوكن المستخدم نفسه
+  const auth = req.headers.get("authorization") ?? "";
+  const admin = await fetch(`${DB}/rest/v1/rpc/is_admin`, {
+    method: "POST",
+    headers: { apikey: ANON, Authorization: auth, "Content-Type": "application/json" },
+    body: "{}",
+  }).then((r) => (r.ok ? r.json() : false)).catch(() => false);
+  if (admin !== true) return reply({ error: "forbidden" }, 403);
+
+  const body = await req.json().catch(() => ({}));
+  const id = String(body?.curriculum_id ?? "");
+  const count = Math.min(30, Math.max(5, Math.round(Number(body?.count) || 20)));
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return reply({ error: "bad_request" }, 400);
+  const rows = await fetch(`${DB}/rest/v1/curriculum?id=eq.${id}&select=title,unit,grade,body`, {
+    headers: { apikey: SERVICE, Authorization: `Bearer ${SERVICE}` },
+  }).then((r) => (r.ok ? r.json() : [])).catch(() => []);
+  const lesson = rows[0];
+  if (!lesson) return reply({ error: "not_found" }, 404);
+
+  const mcq = Math.round(count * 0.7), written = count - mcq, codeMin = Math.max(1, Math.round(count / 5));
+  const ask = `اكتب ${count} سؤال بالظبط على درس "${lesson.title}" (الوحدة ${lesson.unit} — ${lesson.grade}):
+${mcq} سؤال اختيار من متعدد (نوّع بين أنواع mcq_*) + ${written} سؤال مقالي/كود مكتوب (short_* و code_output_written)، ومنهم ${codeMin} أسئلة كود على الأقل لو الدرس فيه برمجة.`;
+  const payload = JSON.stringify({
+    systemInstruction: { parts: [{ text: RULES + "\n\n# المذكرة (الدرس)\n" + lesson.body }] },
+    contents: [{ role: "user", parts: [{ text: ask }] }],
+    generationConfig: {
+      responseMimeType: "application/json",
+      responseSchema: SCHEMA,
+      maxOutputTokens: 24000,
+      thinkingConfig: { thinkingLevel: "MEDIUM" },   // أدق في نواتج الأكواد
+    },
+  });
+
+  let r: Response | null = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt) await new Promise((ok) => setTimeout(ok, 2000));
+    try {
+      r = await fetch(`${GEMINI}/v1beta/models/${MODEL}:generateContent`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": env("GEMINI_API_KEY") },
+        signal: AbortSignal.timeout(110_000),
+        body: payload,
+      });
+    } catch (e) {
+      console.error("quizgen fetch", e);
+      r = null;
+    }
+    if (r && r.status !== 500 && r.status !== 503) break;
+  }
+  if (!r || [429, 500, 503].includes(r.status)) return reply({ error: "busy" }, 429);
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    console.error("quizgen gemini", r.status, d?.error?.message);
+    return reply({ error: r.status === 401 || r.status === 403 ? "not_configured" : "failed" }, 502);
+  }
+  const text = (d.candidates?.[0]?.content?.parts ?? []).filter((p: any) => !p.thought).map((p: any) => p.text ?? "").join("");
+  let parsed: unknown = null;
+  try { parsed = JSON.parse(text); } catch { /* رد مقطوع */ }
+  const questions = toRows(parsed);
+  if (!questions.length) return reply({ error: "empty" }, 502);
+  return reply({ questions, title: lesson.title });
+});
