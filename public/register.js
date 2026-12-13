@@ -41,7 +41,7 @@
   }
 
   /* ---------- 2) التسجيل العادي ---------- */
-  function renderSuccess(grade, already) {
+  function renderSuccess(grade, already, acct) {
     const link = groupLink(grade);
     view(card(
       h('div', { class: 'reg-ok', 'aria-hidden': 'true' }, '✓'),
@@ -49,7 +49,11 @@
       h('p', { class: 'reg-lead', text: already ? 'بياناتك عندنا من قبل. يمكنك الانضمام إلى جروب الواتساب الخاص بصفك.' : 'شكرًا لتسجيلك في MH AI Academy. انضم الآن إلى جروب الواتساب الخاص بصفك لتصلك مواعيد الحصص والواجبات.' }),
       h('div', { class: 'pf-actions', style: 'justify-content:center' },
         link ? h('a', { class: 'btn btn-whatsapp btn-glow', href: link, target: '_blank', rel: 'noopener noreferrer' }, h('img', { src: 'assets/icons/whatsapp.svg', alt: '', width: '20', height: '20' }), 'انضم لجروب ' + grade) : waBtn('تواصل معنا'),
-        h('a', { class: 'pf-btn ghost', href: 'index.html' }, 'الرئيسية'))));
+        acct === 'in' ? h('a', { class: 'pf-btn', href: 'lessons.html' }, 'ادخل على الحصص') : acct ? h('a', { class: 'pf-btn', href: 'login.html' }, 'تسجيل الدخول') : null,
+        h('a', { class: 'pf-btn ghost', href: 'index.html' }, 'الرئيسية')),
+      acct === 'confirm' ? h('p', { class: 'reg-lead', text: '📧 اتعملك حساب على المنصة. افتح الإيميل وأكّد حسابك، وبعدها سجّل دخول بالإيميل وكلمة المرور.' })
+        : acct === 'exists' ? h('p', { class: 'reg-lead', text: 'الإيميل ده عنده حساب على المنصة من قبل. سجّل دخول بيه.' })
+        : acct === 'in' ? h('p', { class: 'reg-lead', text: '✅ اتعملك حساب على المنصة، وتقدر تدخل بالإيميل وكلمة المرور دول في أي وقت.' }) : null));
   }
 
   function renderRegistration() {
@@ -58,13 +62,14 @@
     const parent = h('input', { class: 'form-input', type: 'tel', inputmode: 'numeric', maxlength: '11', dir: 'ltr', placeholder: '01xxxxxxxxx', autocomplete: 'off' });
     const grade = h('select', { class: 'form-input' }, h('option', { value: '' }, 'اختر الصف الدراسي'), ...GRADES.map((g) => h('option', { value: g }, g)));
     const email = h('input', { class: 'form-input', type: 'email', dir: 'ltr', maxlength: '120', autocomplete: 'email', placeholder: 'example@gmail.com' });
+    const pass = h('input', { class: 'form-input', type: 'password', dir: 'ltr', minlength: '8', maxlength: '72', autocomplete: 'new-password', placeholder: '8 حروف أو أرقام على الأقل' });
     const hp = h('input', { type: 'text', tabindex: '-1', autocomplete: 'off', name: 'website', id: 'website' });
     const msg = h('p', { class: 'pf-msg', role: 'alert' });
     const btn = h('button', { class: 'pf-btn', type: 'submit', style: 'width:100%' }, 'سجّل الآن');
     digits(phone); digits(parent);
     const form = h('form', { novalidate: true },
       field('الاسم بالكامل', name), field('رقم هاتف الطالب', phone), field('رقم ولي الأمر (إجباري)', parent, 'لازم رقم صحيح من 11 رقم — هنتواصل معاه بخصوص متابعة مستواك.'),
-      field('الصف الدراسي', grade), field('الإيميل (إجباري)', email, 'هيوصلك عليه تأكيد التسجيل وأي تحديثات.'), h('div', { class: 'hp-field', 'aria-hidden': 'true' }, h('label', { for: 'website', text: 'اترك هذا الحقل فارغًا' }), hp),
+      field('الصف الدراسي', grade), field('الإيميل (إجباري)', email, 'هيوصلك عليه تأكيد التسجيل وأي تحديثات.'), field('كلمة المرور (إجباري)', pass, 'هتدخل بيها على المنصة بالإيميل ده عشان تتفرج على الحصص.'), h('div', { class: 'hp-field', 'aria-hidden': 'true' }, h('label', { for: 'website', text: 'اترك هذا الحقل فارغًا' }), hp),
       btn, msg, h('p', { class: 'form-note', text: 'نستخدم بياناتك فقط للتواصل معك بخصوص الاشتراك.' }));
     view(heading('سجّل', 'الآن', 'املأ البيانات التالية، وبعد نجاح التسجيل هيظهر لك جروب الواتساب الخاص بصفك.'), card(form));
 
@@ -78,10 +83,16 @@
       if (!v.grade) return say(msg, 'اختر الصف الدراسي.', 'err');
       const em = M.cleanEmail(email.value); if (!em) return say(msg, 'الإيميل إجباري.', 'err');
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return say(msg, 'الإيميل غير صحيح.', 'err'); v.email = em;
+      if (pass.value.length < 8) return say(msg, 'كلمة المرور لازم 8 أحرف على الأقل.', 'err');
       btn.disabled = true; btn.textContent = 'جارٍ التسجيل…'; say(msg, '');
+      // الطالب بيتعمله حساب كمان، عشان يظهر في «الطلاب» والأدمن يقدر يديله اشتراك
+      const su = await sb.auth.signUp({ email: em, password: pass.value, options: { data: { full_name: v.full_name, phone: v.phone, parent_phone: v.parent_phone, grade: v.grade } } });
+      const exists = su.error && /already|registered|exists/i.test(su.error.message || '');
+      if (su.error && !exists) { btn.disabled = false; btn.textContent = 'سجّل الآن'; return say(msg, friendlyError(su.error), 'err'); }
+      const acct = exists ? 'exists' : su.data && su.data.session ? 'in' : 'confirm';
       const { error } = await sb.from('registrations').insert(v);
-      if (!error) return renderSuccess(v.grade, false);
-      if (error.code === '23505') return renderSuccess(v.grade, true); // نفس الرقم والصف مسجّل قبل كده
+      if (!error) return renderSuccess(v.grade, false, acct);
+      if (error.code === '23505') return renderSuccess(v.grade, true, acct); // نفس الرقم والصف مسجّل قبل كده
       btn.disabled = false; btn.textContent = 'سجّل الآن';
       if (error.code === '42501') { // الأدمن قفل التسجيل أثناء ما كان الطالب بيملأ النموذج
         toast('التسجيل اتغيّر حاليًا. جارٍ تحديث الصفحة…', 'err'); await init(); return;
