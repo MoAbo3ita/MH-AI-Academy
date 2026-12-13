@@ -16,7 +16,7 @@ const CORS = {
 const reply = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 
-export const MCQ_TYPES = ["mcq_concept", "mcq_code_output", "mcq_application", "mcq_compare", "mcq_error", "mcq_judgment", "mcq_calculation"];
+export const MCQ_TYPES = ["mcq_concept", "mcq_code_output", "mcq_application", "mcq_compare", "mcq_error", "mcq_judgment", "mcq_calculation", "true_false"];
 export const WRITTEN_TYPES = ["short_definition", "short_list", "short_function", "code_output_written"];
 const LETTERS = ["أ", "ب", "ج", "د"];
 
@@ -26,7 +26,7 @@ const RULES = `إنت بتكتب أسئلة امتحان لمنهج "الكمب�
 1. اكتب الأسئلة بالعربية الفصحى البسيطة، والأكواد والمصطلحات البرمجية بالإنجليزية كما هي في بايثون.
 2. التزم بمحتوى المذكرة اللي تحت فقط ولا تضف معلومات من خارج المنهج.
 3. ركّز على الأهم: التعريفات، الخطوات، الفروق، الدوال، أخطاء الكود، والأمثلة المذكورة في الدرس.
-4. سؤال الاختيار من متعدد له 4 اختيارات بالضبط (أ، ب، ج، د) وإجابة واحدة صحيحة فقط. اكتب نص الاختيار من غير الحرف.
+4. سؤال الاختيار من متعدد (ما عدا صح وخطأ) له 4 اختيارات بالضبط (أ، ب، ج، د) وإجابة واحدة صحيحة فقط. اكتب نص الاختيار من غير الحرف.
 5. الاختيارات الخاطئة تكون مقنعة ومن نفس المجال، وليست سخيفة أو واضحة الخطأ.
 6. وزّع مكان الإجابة الصحيحة بين أ و ب و ج و د ولا تجعلها في نفس المكان دائمًا.
 7. أي سؤال فيه كود: كود Python صحيح قابل للتشغيل (إلا في سؤال اكتشاف الخطأ)، والإجابة = ناتج التشغيل الفعلي. نفّذ الكود في دماغك سطر سطر قبل ما تكتب الإجابة.
@@ -44,6 +44,7 @@ const RULES = `إنت بتكتب أسئلة امتحان لمنهج "الكمب�
 - mcq_error: اختيار – كود به خطأ والمطلوب سببه.
 - mcq_judgment: اختيار – عبارة بين «» والطالب يحكم صح/خطأ مع السبب.
 - mcq_calculation: اختيار – تعويض في معادلة من المنهج.
+- true_false: صح أو خطأ – عبارة من المنهج، options = ["صح", "خطأ"] بالظبط، والإجابة أ (صح) أو ب (خطأ). نوّع بين عبارات صح وعبارات غلط، والشرح يوضح التصحيح لو العبارة غلط.
 - short_definition: مقالي – عرّف.
 - short_list: مقالي – اذكر خطوات/عناصر.
 - short_function: مقالي – وظيفة دالة/كلمة مفتاحية/رمز.
@@ -93,6 +94,11 @@ export function toRows(raw: unknown): any[] {
     if (MCQ_TYPES.includes(type)) {
       const options = Array.isArray(q.options) ? q.options.map((o: unknown) => s(o, 500).replace(/^[أبجد][\)\-.:]\s*/, "")) : [];
       const correct = LETTERS.indexOf(s(q.answer, 5).charAt(0));
+      if (type === "true_false") { // اختياراته ثابتة، بناخد بس الإجابة أ/ب
+        if (correct < 0 || correct > 1) continue;
+        out.push({ ...base, kind: "mcq", options: ["صح", "خطأ"], correct, answer_text: "" });
+        continue;
+      }
       if (options.length !== 4 || options.some((o: string) => !o) || correct < 0) continue;
       out.push({ ...base, kind: "mcq", options, correct, answer_text: "" });
     } else if (WRITTEN_TYPES.includes(type)) {
@@ -164,7 +170,7 @@ Deno.serve(async (req) => {
 
   const mcq = Math.round(count * 0.7), written = count - mcq, codeMin = Math.max(1, Math.round(count / 5));
   const ask = `اكتب ${count} سؤال بالظبط على درس "${lesson.title}" (الوحدة ${lesson.unit} — ${lesson.grade}):
-${mcq} سؤال اختيار من متعدد (نوّع بين أنواع mcq_*) + ${written} سؤال مقالي/كود مكتوب (short_* و code_output_written)، ومنهم ${codeMin} أسئلة كود على الأقل لو الدرس فيه برمجة.`;
+${mcq} سؤال اختيار (نوّع بين أنواع mcq_*، ومنهم ${Math.max(1, Math.round(count / 7))} صح أو خطأ true_false) + ${written} سؤال مقالي/كود مكتوب (short_* و code_output_written)، ومنهم ${codeMin} أسئلة كود على الأقل لو الدرس فيه برمجة.`;
   const payload = JSON.stringify({
     systemInstruction: { parts: [{ text: RULES + "\n\n# المذكرة (الدرس)\n" + lesson.body }] },
     contents: [{ role: "user", parts: [{ text: ask }] }],

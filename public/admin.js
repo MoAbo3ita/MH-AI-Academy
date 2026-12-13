@@ -338,7 +338,7 @@
 
   /* =============== اختبار الحصة (اختيار + مكتوب + شرح) — والتوليد التلقائي من المنهج =============== */
   const QTYPES = { mcq_concept: 'اختيار – مفهوم', mcq_code_output: 'اختيار – ناتج كود', mcq_application: 'اختيار – موقف تطبيقي', mcq_compare: 'اختيار – مقارنة',
-    mcq_error: 'اختيار – اكتشاف الخطأ', mcq_judgment: 'اختيار – الحكم على عبارة', mcq_calculation: 'اختيار – حساب',
+    mcq_error: 'اختيار – اكتشاف الخطأ', mcq_judgment: 'اختيار – الحكم على عبارة', mcq_calculation: 'اختيار – حساب', true_false: 'صح أو خطأ',
     short_definition: 'مقالي – عرّف', short_list: 'مقالي – اذكر', short_function: 'مقالي – وظيفة', code_output_written: 'كود – اكتب الناتج' };
   const LETTERS = ['أ', 'ب', 'ج', 'د', 'هـ', 'و'];
   let currCache = null;
