@@ -15,6 +15,7 @@
   /* ---------- DOM helpers (نبني العناصر بـ textContent لمنع حقن HTML) ---------- */
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+  let fieldN = 0;
   function h(tag, props, ...kids) {
     const e = document.createElement(tag);
     for (const [k, v] of Object.entries(props || {})) {
@@ -28,6 +29,10 @@
     for (const kid of kids.flat(Infinity)) {
       if (kid == null || kid === false) continue;
       e.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+    }
+    if (props && props.class === 'pf-field') {   // قارئ الشاشة والضغط على الاسم: كل label مربوط بخانته
+      const l = e.querySelector(':scope > label'), c = e.querySelector('input,select,textarea');
+      if (l && c && !l.contains(c)) l.htmlFor = c.id = c.id || 'pf-f' + (++fieldN);
     }
     return e;
   }

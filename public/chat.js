@@ -61,7 +61,15 @@
     const hide = () => { if (hello) { hello.remove(); hello = null; sessionStorage.setItem(KEY + '_hi', '1'); } };
     hx.addEventListener('click', hide);
     hello.firstChild.addEventListener('click', () => { hide(); toggle(true); });
-    setTimeout(() => { if (hello && box.hidden) hello.hidden = false; }, 3500);
+    setTimeout(() => {
+      if (!hello || !box.hidden) return;
+      hello.hidden = false;
+      const r = hello.getBoundingClientRect();
+      hello.hidden = [...document.querySelectorAll('main a, main button, main input, main select, main p, main dt, main dd, main li, main label, main small, main img')].some((x) => {   // ماتغطيش حاجة الطالب بيقراها أو بيضغطها
+        const b = x.getBoundingClientRect(); return b.width && b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top;
+      });
+      window.addEventListener('scroll', hide, { once: true, passive: true });
+    }, 3500);
     setTimeout(hide, 15000);
   }
 
