@@ -65,7 +65,7 @@
       if (!hello || !box.hidden) return;
       hello.hidden = false;
       const r = hello.getBoundingClientRect();
-      hello.hidden = [...document.querySelectorAll('main a, main button, main input, main select, main p, main dt, main dd, main li, main label, main small, main img')].some((x) => {   // ماتغطيش حاجة الطالب بيقراها أو بيضغطها
+      hello.hidden = [...document.querySelectorAll('main a, main button, main input, main select')].some((x) => {   // ماتغطيش زرار أو خانة (الكلام عادي: بتختفي مع أول سكرول)
         const b = x.getBoundingClientRect(); return b.width && b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top;
       });
       window.addEventListener('scroll', hide, { once: true, passive: true });
