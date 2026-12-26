@@ -2,9 +2,10 @@
    بتشتغل بس لما MH_CONFIG.CHAT_BOT = true. المحادثة بتتحفظ في الجلسة بس (sessionStorage). */
 (function () {
   'use strict';
+  const { $, $$, h } = window.MH_DOM;
   const C = window.MH_CONFIG;
-  if (!C || !C.CHAT_BOT || !C.SUPABASE_URL || document.getElementById('mhChatBtn')) return;
-  const KEY = 'mh_chat', URL = C.SUPABASE_URL + '/functions/v1/chat';
+  if (!C || !C.CHAT_BOT || !C.SUPABASE_URL || $('#mhChatBtn')) return;
+  const KEY = 'mh_chat', API = C.SUPABASE_URL + '/functions/v1/chat';
   const ERR = {
     limit: 'وصلت لحد الرسايل النهارده 🙏 كمّل مع المستر على واتساب.',
     busy: 'المساعد عليه ضغط دلوقتي، جرّب كمان دقيقة.',
@@ -12,11 +13,10 @@
   };
   let msgs = [];
   try { msgs = JSON.parse(sessionStorage.getItem(KEY) || '[]'); } catch (_) {}
-  const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
   // الكركتر: روبوت صغير بألوان الموقع. الحالات: عادي / بيفكر (is-thinking) / فرحان (is-happy)
   const buddy = (id) => {
-    const w = mk('span', 'mh-buddy'); w.setAttribute('aria-hidden', 'true');
+    const w = h('span', { class: 'mh-buddy' }); w.setAttribute('aria-hidden', 'true');
     w.innerHTML = `<svg viewBox="0 0 64 64" width="100%" height="100%">
       <defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#00C2FF"/><stop offset="1" stop-color="#6D5DF6"/></linearGradient></defs>
       <line x1="32" y1="11" x2="32" y2="5" stroke="url(#${id})" stroke-width="2.5" stroke-linecap="round"/>
@@ -33,20 +33,20 @@
     </svg>`;
     return w;
   };
-  const mood = (m) => document.querySelectorAll('.mh-buddy').forEach((b) => { b.classList.toggle('is-thinking', m === 'think'); b.classList.toggle('is-happy', m === 'happy'); });
+  const mood = (m) => $$('.mh-buddy').forEach((b) => { b.classList.toggle('is-thinking', m === 'think'); b.classList.toggle('is-happy', m === 'happy'); });
 
-  const btn = mk('button', 'mh-chat-btn'); btn.append(buddy('mhBuddyG1'));
+  const btn = h('button', { class: 'mh-chat-btn' }); btn.append(buddy('mhBuddyG1'));
   btn.id = 'mhChatBtn'; btn.type = 'button'; btn.setAttribute('aria-label', 'اسأل مساعد MH'); btn.setAttribute('aria-expanded', 'false');
-  const box = mk('section', 'mh-chat'); box.hidden = true; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'مساعد MH');
-  const head = mk('header', 'mh-chat-head');
-  const title = mk('strong', 'mh-chat-title'); title.append(buddy('mhBuddyG2'), document.createTextNode('مساعد MH'));
-  head.append(title, mk('span', 'mh-chat-note', 'بيرد من معلومات الموقع'));
-  const close = mk('button', 'mh-chat-x', '✕'); close.type = 'button'; close.setAttribute('aria-label', 'إغلاق');
+  const box = h('section', { class: 'mh-chat' }); box.hidden = true; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'مساعد MH');
+  const head = h('header', { class: 'mh-chat-head' });
+  const title = h('strong', { class: 'mh-chat-title' }); title.append(buddy('mhBuddyG2'), document.createTextNode('مساعد MH'));
+  head.append(title, h('span', { class: 'mh-chat-note', text: 'بيرد من معلومات الموقع' }));
+  const close = h('button', { class: 'mh-chat-x', text: '✕' }); close.type = 'button'; close.setAttribute('aria-label', 'إغلاق');
   head.append(close);
-  const log = mk('div', 'mh-chat-log'); log.setAttribute('aria-live', 'polite');
-  const form = mk('form', 'mh-chat-form');
-  const input = mk('textarea'); input.rows = 1; input.maxLength = 600; input.placeholder = 'اكتب سؤالك… (مثلًا: الاشتراك بكام؟)'; input.setAttribute('aria-label', 'سؤالك');
-  const send = mk('button', 'mh-chat-send', 'إرسال'); send.type = 'submit';
+  const log = h('div', { class: 'mh-chat-log' }); log.setAttribute('aria-live', 'polite');
+  const form = h('form', { class: 'mh-chat-form' });
+  const input = h('textarea'); input.rows = 1; input.maxLength = 600; input.placeholder = 'اكتب سؤالك… (مثلًا: الاشتراك بكام؟)'; input.setAttribute('aria-label', 'سؤالك');
+  const send = h('button', { class: 'mh-chat-send', text: 'إرسال' }); send.type = 'submit';
   form.append(input, send);
   box.append(head, log, form);
   document.body.append(btn, box);
@@ -54,9 +54,9 @@
   // فقاعة ترحيب مرة واحدة في الجلسة
   let hello = null;
   if (!sessionStorage.getItem(KEY + '_hi') && !msgs.length) {
-    hello = mk('div', 'mh-chat-hello');
-    const hx = mk('button', 'mh-chat-hello-x', '✕'); hx.type = 'button'; hx.setAttribute('aria-label', 'إخفاء');
-    hello.append(mk('span', null, 'محتاج مساعدة؟ اسألني 👋'), hx);
+    hello = h('div', { class: 'mh-chat-hello' });
+    const hx = h('button', { class: 'mh-chat-hello-x', text: '✕' }); hx.type = 'button'; hx.setAttribute('aria-label', 'إخفاء');
+    hello.append(h('span', { text: 'محتاج مساعدة؟ اسألني 👋' }), hx);
     hello.hidden = true; document.body.append(hello);
     const hide = () => { if (hello) { hello.remove(); hello = null; sessionStorage.setItem(KEY + '_hi', '1'); } };
     hx.addEventListener('click', hide);
@@ -65,7 +65,7 @@
       if (!hello || !box.hidden) return;
       hello.hidden = false;
       const r = hello.getBoundingClientRect();
-      hello.hidden = [...document.querySelectorAll('main a, main button, main input, main select')].some((x) => {   // ماتغطيش زرار أو خانة (الكلام عادي: بتختفي مع أول سكرول)
+      hello.hidden = $$('main a, main button, main input, main select').some((x) => {   // ماتغطيش زرار أو خانة (الكلام عادي: بتختفي مع أول سكرول)
         const b = x.getBoundingClientRect(); return b.width && b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top;
       });
       window.addEventListener('scroll', hide, { once: true, passive: true });
@@ -73,7 +73,7 @@
     setTimeout(hide, 15000);
   }
 
-  const bubble = (role, text) => { log.append(mk('p', 'mh-msg mh-' + role, text)); log.scrollTop = log.scrollHeight; };
+  const bubble = (role, text) => { log.append(h('p', { class: 'mh-msg mh-' + role, text: text })); log.scrollTop = log.scrollHeight; };
   const render = () => {
     log.textContent = '';
     bubble('assistant', 'أهلًا! 👋 أنا مساعد MH. اسألني عن الحصص أو الأسعار أو الاشتراك.');
@@ -95,11 +95,11 @@
     if (!q || send.disabled) return;
     msgs.push({ role: 'user', content: q }); bubble('user', q);
     input.value = ''; send.disabled = true;
-    const wait = mk('p', 'mh-msg mh-assistant mh-typing', 'بيفكّر…'); log.append(wait); log.scrollTop = log.scrollHeight;
+    const wait = h('p', { class: 'mh-msg mh-assistant mh-typing', text: 'بيفكّر…' }); log.append(wait); log.scrollTop = log.scrollHeight;
     mood('think');
     let text;
     try {
-      const r = await fetch(URL, {
+      const r = await fetch(API, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', apikey: C.SUPABASE_KEY, Authorization: 'Bearer ' + C.SUPABASE_KEY },
         body: JSON.stringify({ messages: msgs.slice(-10) }),

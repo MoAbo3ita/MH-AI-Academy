@@ -403,17 +403,6 @@ section:focus {
   box-shadow: 0 14px 32px rgba(18, 140, 126, 0.5);
 }
 
-.btn-ghost {
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid var(--glass-border);
-  color: var(--text-primary);
-}
-
-.btn-ghost:hover {
-  transform: translateY(-2px);
-  border-color: rgba(255, 255, 255, 0.22);
-}
-
 .btn-block {
   width: 100%;
 }
@@ -426,29 +415,6 @@ section:focus {
   opacity: 0.65;
   cursor: not-allowed;
   transform: none;
-}
-
-/* Loading spinner inside submit button */
-.btn-loader {
-  display: none;
-  width: 20px;
-  height: 20px;
-  border: 2.5px solid rgba(255, 255, 255, 0.35);
-  border-top-color: var(--color-white);
-  border-radius: 50%;
-  animation: spin 0.7s linear infinite;
-}
-
-.btn.loading .btn-loader {
-  display: inline-block;
-}
-
-.btn.loading .btn-label {
-  opacity: 0.55;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
 }
 
 /* ===================== 6. Hero ===================== */
@@ -645,24 +611,6 @@ section:focus {
 }
 
 /* ===================== 9. Registration Form ===================== */
-.register-card {
-  max-width: 660px;
-  margin: 0 auto;
-  padding: 3rem;
-  border-radius: var(--radius-xl);
-}
-
-.form-grid {
-  display: grid;
-  gap: 1.3rem;
-}
-
-.form-group label {
-  display: block;
-  margin-bottom: 0.55rem;
-  font-weight: 800;
-  font-size: var(--fs-md);
-}
 
 .form-input {
   width: 100%;
@@ -714,71 +662,6 @@ select.form-input:invalid {
 select.form-input option {
   background-color: var(--color-secondary);
   color: var(--text-primary);
-}
-
-/* Validation states */
-.error-message {
-  display: none;
-  margin-top: 0.5rem;
-  color: var(--color-danger);
-  font-size: var(--fs-sm);
-  font-weight: 700;
-}
-
-.form-group.invalid .error-message {
-  display: block;
-}
-
-.form-group.invalid .form-input {
-  border-color: var(--color-danger);
-  box-shadow: 0 0 0 4px rgba(255, 92, 116, 0.14);
-}
-
-/* ===================== 10. WhatsApp Groups ===================== */
-.groups-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-  gap: 1.75rem;
-  max-width: 920px;
-  margin: 0 auto;
-}
-
-.group-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: 0.95rem;
-  padding: 2.4rem 2rem;
-  transition: transform 0.35s var(--ease-out), box-shadow 0.35s ease, border-color 0.35s ease;
-}
-
-.group-card:hover {
-  transform: translateY(-4px);
-  border-color: rgba(37, 211, 102, 0.45);
-  box-shadow: 0 22px 50px rgba(0, 0, 0, 0.5), 0 0 34px rgba(37, 211, 102, 0.16);
-}
-
-.group-icon {
-  width: 64px;
-  height: 64px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: var(--gradient-whatsapp);
-  box-shadow: 0 0 26px rgba(37, 211, 102, 0.35);
-}
-
-.group-card h3 {
-  font-size: var(--fs-xl);
-  font-weight: 800;
-}
-
-.group-card p {
-  flex: 1;
-  color: var(--text-secondary);
-  font-weight: 600;
-  line-height: 1.9;
 }
 
 /* ===================== 11. Footer ===================== */
@@ -951,108 +834,6 @@ select.form-input option {
   box-shadow: 0 0 20px rgba(var(--accent-rgb), 0.25);
 }
 
-/* ===================== 13. Modals ===================== */
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 200;
-  display: grid;
-  place-items: center;
-  padding: 1.25rem;
-  background: rgba(4, 8, 16, 0.72);
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
-  opacity: 0;
-  visibility: hidden;
-  transition: opacity 0.3s ease, visibility 0.3s ease;
-}
-
-.modal-overlay.open {
-  opacity: 1;
-  visibility: visible;
-}
-
-.modal {
-  width: min(430px, 100%);
-  background: linear-gradient(160deg, rgba(19, 34, 56, 0.95), rgba(11, 18, 32, 0.95));
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius-xl);
-  padding: 2.6rem 2.2rem;
-  text-align: center;
-  box-shadow: 0 30px 70px rgba(0, 0, 0, 0.55);
-  transform: translateY(18px) scale(0.94);
-  transition: transform 0.35s var(--ease-out);
-}
-
-.modal-overlay.open .modal {
-  transform: none;
-}
-
-.modal-icon {
-  width: 78px;
-  height: 78px;
-  margin: 0 auto 1.4rem;
-  display: grid;
-  place-items: center;
-}
-
-.check-svg {
-  width: 78px;
-  height: 78px;
-  filter: drop-shadow(0 0 14px rgba(var(--accent-rgb), 0.5));
-}
-
-.check-circle {
-  stroke-dasharray: 151;
-  stroke-dashoffset: 151;
-}
-
-.check-mark {
-  stroke-dasharray: 40;
-  stroke-dashoffset: 40;
-}
-
-.modal-overlay.open .check-circle {
-  animation: dashDraw 0.6s ease forwards;
-}
-
-.modal-overlay.open .check-mark {
-  animation: dashDraw 0.4s ease 0.45s forwards;
-}
-
-@keyframes dashDraw {
-  to { stroke-dashoffset: 0; }
-}
-
-.error-icon {
-  border-radius: 50%;
-  border: 3px solid var(--color-danger);
-  color: var(--color-danger);
-  font-size: 2.3rem;
-  font-weight: 900;
-  box-shadow: 0 0 26px rgba(255, 92, 116, 0.3);
-}
-
-.modal h3 {
-  font-size: var(--fs-2xl);
-  font-weight: 900;
-  margin-bottom: 0.7rem;
-}
-
-.modal p {
-  color: var(--text-secondary);
-  font-weight: 600;
-  line-height: 1.9;
-  margin-bottom: 1.8rem;
-}
-
-.modal-actions {
-  display: flex;
-  gap: 0.8rem;
-  justify-content: center;
-  flex-wrap: wrap;
-}
-
 /* ===================== 14. Scroll Reveal ===================== */
 .reveal {
   opacity: 0;
@@ -1064,8 +845,7 @@ select.form-input option {
 }
 
 /* Staggered reveal for grid children (animation delay — does not affect hover transitions) */
-.features-grid .feature-card.visible:nth-child(2),
-.groups-grid .group-card.visible:nth-child(2) { animation-delay: 0.12s; }
+.features-grid .feature-card.visible:nth-child(2) { animation-delay: 0.12s; }
 
 .features-grid .feature-card.visible:nth-child(3) { animation-delay: 0.22s; }
 .features-grid .feature-card.visible:nth-child(4) { animation-delay: 0.1s; }
@@ -1140,10 +920,6 @@ select.form-input option {
     grid-template-columns: 1fr;
   }
 
-  .register-card {
-    padding: 2.1rem 1.4rem;
-  }
-
   .chip {
     width: 48px;
     height: 48px;
@@ -1187,7 +963,6 @@ select.form-input option {
 /* حقل الحماية المخفي: ممنوع نستخدم left:-9999px لأنه في الصفحات RTL بيوسّع الصفحة آلاف البكسلات */
 .hp-field { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; opacity: 0; pointer-events: none; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.optional { font-weight: 600; font-size: 0.82em; color: var(--text-secondary); }
 .form-note { margin-top: 0.9rem; text-align: center; font-size: var(--fs-sm); font-weight: 600; color: var(--text-secondary); }
 
 /* ===================== 14. Conversion sections (curriculum · notebooks · pricing · FAQ) ===================== */

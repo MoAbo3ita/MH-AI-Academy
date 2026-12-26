@@ -1,33 +1,35 @@
 (async function () {
   'use strict';
-  const { sb, $, $$, friendlyError, PHONE_RE, cleanEmail } = window.MH || {};
-  const M_CFG = () => (window.MH || {}).CFG;
-  if (!sb) return;
-  { const gs = $('#suGrade');   // قايمة الصفوف الحقيقية بدل الصفين الثابتين
-    if (gs && window.MH.loadGrades) window.MH.loadGrades().then((list) => { const cur = gs.value; gs.replaceChildren(new Option('اختر الصف', ''), ...list.map((g) => new Option(g, g))); gs.value = list.includes(cur) ? cur : ''; }); }
+  const M = window.MH; if (!M) return;
+  const { sb, $, $$, cleanEmail, must } = M;
+  const drawGrades = () => { const gs = $('#suGrade'), cur = gs.value; gs.replaceChildren(...M.gradeOptions(M.GRADES, 'اختر الصف')); gs.value = M.GRADES.includes(cur) ? cur : ''; };
+  drawGrades(); M.loadGrades().then(drawGrades);
 
   const NEXT_ALLOWED = ['lessons.html', 'admin.html', 'index.html', 'register.html'];
   const nextPage = () => {
     const n = new URLSearchParams(location.search).get('next');
     return NEXT_ALLOWED.includes(n) ? n : 'lessons.html'; // قائمة مسموحة فقط: يمنع التحويل لمواقع خارجية
   };
-  const OTP = !!(M_CFG() && M_CFG().OTP_RESET);
+  const OTP = M.CFG.OTP_RESET;
   const forms = { login: $('#loginForm'), signup: $('#signupForm'), forgot: $('#forgotForm'), otp: $('#otpForm'), recovery: $('#recoveryForm') };
   const msg = $('#msg');
-  const say = (text, type) => { msg.textContent = text || ''; msg.className = 'pf-msg' + (type ? ' ' + type : ''); };
+  const say = (text, type) => M.say(msg, text, type);
   function show(name) {
     Object.entries(forms).forEach(([k, f]) => { f.hidden = k !== name; });
     $('#authTabs').hidden = ['forgot', 'otp', 'recovery'].includes(name);
     $$('#authTabs .pf-tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === name));
     say('');
   }
-  async function busy(form, fn) {
-    const btn = $('button[type=submit]', form); btn.disabled = true;
-    try { await fn(); } finally { btn.disabled = false; }
-  }
+  // تشغيل نموذج: الزرار بيتقفل لحد ما يخلص، وأي خطأ بيظهر تحت النموذج
+  const onSubmit = (name, fn) => forms[name].addEventListener('submit', async (e) => {
+    e.preventDefault(); const btn = $('button[type=submit]', forms[name]); btn.disabled = true;
+    try { await fn(); } catch (err) { say(M.friendlyError(err), 'err'); }
+    btn.disabled = false;
+  });
+  const passwordChanged = () => { say('تم تغيير كلمة المرور ✅', 'ok'); setTimeout(() => location.replace(nextPage()), 700); };
 
   $$('#authTabs .pf-tab').forEach((t) => t.addEventListener('click', () => show(t.dataset.tab)));
-  ['#suPhone', '#suParent'].forEach((sel) => $(sel).addEventListener('input', (e) => { e.target.value = e.target.value.replace(/\D/g, '').slice(0, 11); }));
+  M.digitsOnly($('#suPhone')); M.digitsOnly($('#suParent'));
   $('#toForgot').addEventListener('click', () => show('forgot'));
   $('#backLogin').addEventListener('click', () => show('login'));
   if (!OTP) $('#otpLinkWrap').hidden = true;   // خيار الكود بيشتغل بس بعد ما الأدمن يفعّل SMTP مخصص
@@ -51,58 +53,43 @@
   } else if (isRecovery) show('recovery');
   else { const { data } = await sb.auth.getSession(); if (data.session) { location.replace(nextPage()); return; } }
 
-  forms.login.addEventListener('submit', (e) => { e.preventDefault(); busy(forms.login, async () => {
+  onSubmit('login', async () => {
     const email = cleanEmail($('#loginEmail').value), password = $('#loginPass').value;
-    if (!email || !password) return say('اكتب الإيميل وكلمة المرور.', 'err');
-    const { error } = await sb.auth.signInWithPassword({ email, password });
-    if (error) return say(friendlyError(error), 'err');
+    if (!email || !password) throw new Error('اكتب الإيميل وكلمة المرور.');
+    must(await sb.auth.signInWithPassword({ email, password }));
     say('تم الدخول ✅', 'ok'); location.replace(nextPage());
-  }); });
+  });
 
-  forms.signup.addEventListener('submit', (e) => { e.preventDefault(); busy(forms.signup, async () => {
-    const full_name = $('#suName').value.trim(), phone = $('#suPhone').value.trim(), grade = $('#suGrade').value, parent_phone = $('#suParent').value.trim();
-    const email = cleanEmail($('#suEmail').value), password = $('#suPass').value;
-    if (full_name.length < 3) return say('اكتب اسمك بالكامل (3 أحرف على الأقل).', 'err');
-    if (!PHONE_RE.test(phone)) return say('رقم الموبايل غير صحيح (11 رقم يبدأ بـ 010 أو 011 أو 012 أو 015).', 'err');
-    if (!grade) return say('اختر الصف الدراسي.', 'err');
-    if (!parent_phone) return say('رقم ولي الأمر إجباري.', 'err');
-    if (!PHONE_RE.test(parent_phone)) return say('رقم ولي الأمر غير صحيح (11 رقم يبدأ بـ 010 أو 011 أو 012 أو 015).', 'err');
-    if (!email) return say('الإيميل إجباري.', 'err');
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return say('الإيميل غير صحيح.', 'err');
-    if (password.length < 8) return say('كلمة المرور لازم 8 أحرف على الأقل.', 'err');
-    const { data, error } = await sb.auth.signUp({ email, password, options: { data: { full_name, phone, parent_phone, grade } } });
-    if (error) return say(friendlyError(error), 'err');
+  onSubmit('signup', async () => {
+    const v = { full_name: $('#suName').value.trim(), phone: $('#suPhone').value, parent_phone: $('#suParent').value, grade: $('#suGrade').value, email: cleanEmail($('#suEmail').value), password: $('#suPass').value };
+    M.checkSignup(v);
+    const data = must(await M.signUp(v));
     if (data.session) { say('تم إنشاء الحساب ✅', 'ok'); location.replace(nextPage()); }
     else say('تم إنشاء الحساب. افتح الإيميل وأكّد حسابك ثم سجّل دخول.', 'ok');
-  }); });
+  });
 
-  forms.forgot.addEventListener('submit', (e) => { e.preventDefault(); busy(forms.forgot, async () => {
+  onSubmit('forgot', async () => {
     const email = cleanEmail($('#fgEmail').value);
-    if (!email) return say('اكتب الإيميل.', 'err');
+    if (!email) throw new Error('اكتب الإيميل.');
     // دايمًا نرجّع على /login.html بالظبط (مش مسار الصفحة الحالي) عشان يطابق Redirect URLs في Supabase
-    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + '/login.html' });
-    if (error) return say(friendlyError(error), 'err');
+    must(await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + '/login.html' }));
     $('#otpEmail').value = email;
     say('لو الإيميل مسجّل عندنا هيوصلك رابط خلال دقائق (شوف الـ Spam)' + (OTP ? '. لو الرابط ما فتحش اضغط «عندي كود من الإيميل».' : '. افتح الرابط من نفس الجهاز، وطلب رابط جديد لو انتهى.'), 'ok');
-  }); });
+  });
 
-  forms.otp.addEventListener('submit', (e) => { e.preventDefault(); busy(forms.otp, async () => {
+  onSubmit('otp', async () => {
     const email = cleanEmail($('#otpEmail').value), token = $('#otpCode').value.replace(/\s/g, ''), password = $('#otpPass').value;
-    if (!email) return say('اكتب الإيميل.', 'err');
-    if (!/^\d{6,10}$/.test(token)) return say('الكود أرقام فقط (6 إلى 10 أرقام).', 'err');
-    if (password.length < 8) return say('كلمة المرور لازم 8 أحرف على الأقل.', 'err');
-    const v = await sb.auth.verifyOtp({ email, token, type: 'recovery' });
-    if (v.error) return say(/expired|invalid/i.test(v.error.message) ? 'الكود غلط أو منتهي. اطلب كود جديد.' : friendlyError(v.error), 'err');
-    const { error } = await sb.auth.updateUser({ password });
-    if (error) return say(friendlyError(error), 'err');
-    say('تم تغيير كلمة المرور ✅', 'ok'); setTimeout(() => location.replace(nextPage()), 700);
-  }); });
+    if (!email) throw new Error('اكتب الإيميل.');
+    if (!/^\d{6,10}$/.test(token)) throw new Error('الكود أرقام فقط (6 إلى 10 أرقام).');
+    M.checkPassword(password);
+    const { error } = await sb.auth.verifyOtp({ email, token, type: 'recovery' });
+    if (error) throw /expired|invalid/i.test(error.message) ? new Error('الكود غلط أو منتهي. اطلب كود جديد.') : error;
+    must(await sb.auth.updateUser({ password })); passwordChanged();
+  });
 
-  forms.recovery.addEventListener('submit', (e) => { e.preventDefault(); busy(forms.recovery, async () => {
+  onSubmit('recovery', async () => {
     const password = $('#rcPass').value;
-    if (password.length < 8) return say('كلمة المرور لازم 8 أحرف على الأقل.', 'err');
-    const { error } = await sb.auth.updateUser({ password });
-    if (error) return say(friendlyError(error), 'err');
-    say('تم تغيير كلمة المرور ✅', 'ok'); setTimeout(() => location.replace(nextPage()), 700);
-  }); });
+    M.checkPassword(password);
+    must(await sb.auth.updateUser({ password })); passwordChanged();
+  });
 })();

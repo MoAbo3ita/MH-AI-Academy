@@ -73,29 +73,6 @@ begin
   end loop;
 end $$;
 
--- 3) التسجيل التلقائي للطالب: يقبل أي صف ظاهر (مش الصفين بس)
-create or replace function public.handle_new_user()
-returns trigger
-language plpgsql security definer set search_path = public
-as $$
-declare
-  v_grade  text := nullif(new.raw_user_meta_data->>'grade', '');
-  v_parent text := coalesce(trim(new.raw_user_meta_data->>'parent_phone'), '');
-begin
-  insert into public.profiles (id, full_name, phone, parent_phone, grade)
-  values (
-    new.id,
-    coalesce(trim(new.raw_user_meta_data->>'full_name'), ''),
-    coalesce(trim(new.raw_user_meta_data->>'phone'), ''),
-    case when v_parent ~ '^01[0125][0-9]{8}$' then v_parent else '' end,
-    case when exists (select 1 from public.grades g where g.name = v_grade and g.is_active) then v_grade else null end
-  )
-  on conflict (id) do nothing;
-  return new;
-end;
-$$;
-revoke execute on function public.handle_new_user() from public, anon, authenticated;
-
 -- 4) حذف صف: بس لو مش مستخدم (غير كده اخفيه)
 create or replace function public.delete_grade(p_name text)
 returns void

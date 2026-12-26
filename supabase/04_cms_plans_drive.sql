@@ -20,35 +20,6 @@ begin
   end if;
 end $$;
 
--- السيرفر يمنع شراء المحتوى المخصص للمشتركين فقط
-create or replace function public.orders_before_insert()
-returns trigger
-language plpgsql security definer set search_path = public
-as $$
-declare v_price integer; v_free boolean; v_pub boolean; v_allow boolean;
-begin
-  if new.item_type = 'lesson' then
-    select price_egp, is_free, is_published, allow_purchase into v_price, v_free, v_pub, v_allow from public.lessons where id = new.item_id;
-  else
-    select price_egp, is_free, is_published, allow_purchase into v_price, v_free, v_pub, v_allow from public.pdf_files where id = new.item_id;
-  end if;
-
-  if v_price is null or not v_pub then raise exception 'العنصر غير متاح'; end if;
-  if v_free then raise exception 'هذا العنصر مجاني ولا يحتاج دفع'; end if;
-  if not v_allow and not public.is_admin() then raise exception 'هذا المحتوى متاح للمشتركين فقط'; end if;
-
-  new.amount_egp := v_price;
-  if not public.is_admin() then
-    new.user_id     := auth.uid();
-    new.status      := 'pending';
-    new.admin_note  := '';
-    new.reviewed_at := null;
-    new.reviewed_by := null;
-  end if;
-  return new;
-end;
-$$;
-
 -- ---------------------------------------------------------------------
 -- 2) فيديوهات Google Drive
 -- ---------------------------------------------------------------------
@@ -91,39 +62,6 @@ where not exists (select 1 from public.plans);
 
 -- طلب الاشتراك يتربط بخطة، والسيرفر هو اللي يحدد السعر والمدة من الخطة
 alter table public.subscriptions add column if not exists plan_id uuid references public.plans(id) on delete set null;
-
-create or replace function public.subscriptions_before_insert()
-returns trigger
-language plpgsql security definer set search_path = public
-as $$
-declare v_plan public.plans%rowtype; v_price integer; v_months integer;
-begin
-  if new.plan_id is not null then
-    select * into v_plan from public.plans where id = new.plan_id;
-    if not found or v_plan.kind <> 'subscription' then raise exception 'الخطة غير متاحة'; end if;
-    if not public.is_admin() then
-      if not v_plan.is_active then raise exception 'الخطة غير متاحة'; end if;
-      if v_plan.grade <> 'all' and v_plan.grade <> new.grade then raise exception 'هذه الخطة مخصصة لصف آخر'; end if;
-    end if;
-    v_price := v_plan.price_egp; v_months := v_plan.months;
-  else
-    if not public.is_admin() then raise exception 'اختر خطة اشتراك'; end if;
-    select nullif(value, '')::integer into v_price from public.settings
-     where key = case when new.grade = 'الصف الأول الثانوي' then 'sub_price_g1' else 'sub_price_g2' end;
-    v_months := new.months;
-    v_price := coalesce(v_price, 0) * v_months;
-  end if;
-
-  new.amount_egp := v_price;
-  new.months := v_months;
-  if not public.is_admin() then
-    if public.registration_mode() <> 'subscription' then raise exception 'الاشتراك غير متاح حاليًا'; end if;
-    new.user_id := auth.uid();
-    new.status := 'pending'; new.admin_note := ''; new.reviewed_at := null; new.reviewed_by := null;
-  end if;
-  return new;
-end;
-$$;
 
 -- ---------------------------------------------------------------------
 -- 4) محتوى الموقع القابل للتعديل

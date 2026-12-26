@@ -12,11 +12,10 @@
 | 07 | HTTPS | ✅ ⚠️ | صفر روابط `http://` في الموقع، وSupabase وGoogle Apps Script HTTPS دايمًا. ⚠️ ما قدرتش أفتح موقعك الحقيقي: اتأكد من القفل 🔒 في المتصفح. |
 | 08 | LOGGING | ⚠️ | الإيميلات: Apps Script ← **عمليات التنفيذ** بتسجل كل إيميل وخطأ. وSupabase ← **Logs**. أخطاء الإرسال من الداتابيز: `select * from net._http_response order by created desc limit 20;` |
 | 09 | MONITORING | ⚠️ | مفيش مراقبة تلقائية. اقتراحات: UptimeRobot (مجاني) على رابط الموقع، وفي Apps Script ← **المشغّلات** ← إشعار فشل. حد Gmail ≈ 100 إيميل/يوم. |
-| 10 | ROLLBACK | ✅ ⚠️ | الكود: git (ارجع لأي commit). قاعدة البيانات: `99_rollback_05_06_07.sql` (اتجرّب ذهابًا وإيابًا، والبيانات سليمة). ⚠️ الخطة المجانية فيها «No backups»: صدّر الجداول CSV بنفسك (Table Editor ← Export). |
+| 10 | ROLLBACK | ✅ ⚠️ | الكود: git (ارجع لأي commit). قاعدة البيانات: نسخة احتياطية CSV قبل أي تغيير كبير. ⚠️ الخطة المجانية فيها «No backups»: صدّر الجداول CSV بنفسك (Table Editor ← Export). |
 
 ## ملفات جديدة
 - `supabase/07_hardening.sql` — شغّله بعد 06 (SQL Editor ← New query ← Run).
-- `supabase/99_rollback_05_06_07.sql` — **متشغّلوش** غير لو عايز تتراجع.
 
 ## اللي مفروض تعمله
 1. شغّل `07_hardening.sql`.

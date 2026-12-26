@@ -1,4 +1,4 @@
-/* MH AI Academy — الكود المشترك لصفحات المنصة (تسجيل الدخول · الحصص · لوحة الأدمن) */
+/* MH AI Academy — الكود المشترك لصفحات المنصة (الدخول · الحصص · التسجيل · لوحة التحكم) */
 (function () {
   'use strict';
   const CFG = window.MH_CONFIG || {};
@@ -12,31 +12,7 @@
   }
   const sb = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_KEY);
 
-  /* ---------- DOM helpers (نبني العناصر بـ textContent لمنع حقن HTML) ---------- */
-  const $ = (s, r = document) => r.querySelector(s);
-  const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
-  let fieldN = 0;
-  function h(tag, props, ...kids) {
-    const e = document.createElement(tag);
-    for (const [k, v] of Object.entries(props || {})) {
-      if (v == null || v === false) continue;
-      if (k === 'class') e.className = v;
-      else if (k === 'text') e.textContent = v;
-      else if (k.startsWith('on') && typeof v === 'function') e.addEventListener(k.slice(2).toLowerCase(), v);
-      else if (v === true) e.setAttribute(k, '');
-      else e.setAttribute(k, v);
-    }
-    for (const kid of kids.flat(Infinity)) {
-      if (kid == null || kid === false) continue;
-      e.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
-    }
-    if (props && props.class === 'pf-field') {   // قارئ الشاشة والضغط على الاسم: كل label مربوط بخانته
-      const l = e.querySelector(':scope > label'), c = e.querySelector('input,select,textarea');
-      if (l && c && !l.contains(c)) l.htmlFor = c.id = c.id || 'pf-f' + (++fieldN);
-    }
-    return e;
-  }
-
+  const { $, $$, h } = window.MH_DOM;
   const GRADES = ['الصف الأول الثانوي', 'الصف الثاني الثانوي'];   // افتراضي لحد ما قايمة الصفوف تتحمّل
   const GRADE_INFO = {};                                              // اسم الصف ← { whatsapp_group }
   const applyGrades = (rows) => { GRADES.length = 0; rows.forEach((r) => { GRADES.push(r.name); GRADE_INFO[r.name] = { whatsapp_group: r.whatsapp_group || '' }; }); };
@@ -113,6 +89,59 @@
     return { close, box };
   }
 
+  /* ---------- النماذج والملفات ---------- */
+  const say = (el, text, type) => { el.textContent = text || ''; el.className = 'pf-msg' + (type ? ' ' + type : ''); };
+  const field = (label, input, hint) => h('div', { class: 'pf-field' }, h('label', { text: label }), input, hint ? h('small', { text: hint }) : null);
+  const must = (r) => { if (r.error) throw r.error; return r.data; };   // نتيجة Supabase: البيانات، أو خطأ يوصل للـ catch
+  const digitsOnly = (input) => { input.addEventListener('input', () => { input.value = input.value.replace(/\D/g, '').slice(0, 11); }); return input; };
+  const phoneInput = (value) => digitsOnly(h('input', { class: 'form-input', type: 'tel', inputmode: 'numeric', maxlength: '11', dir: 'ltr', placeholder: '01xxxxxxxxx', value: value || '' }));
+  const gradeOptions = (names, first) => [first ? h('option', { value: '' }, first) : null, ...names.map((g) => h('option', { value: g }, g))];
+  // نموذج بزرار حفظ ورسالة: onSubmit يرمي Error برسالة عربي لو البيانات ناقصة، والزرار بيتقفل لحد ما يخلص
+  function makeForm(kids, label, onSubmit, wideBtn = true) {
+    const msg = h('p', { class: 'pf-msg', role: 'alert' }), btn = h('button', { class: 'pf-btn', type: 'submit', style: wideBtn ? 'width:100%' : null }, label);
+    const form = h('form', { novalidate: true }, kids, btn, msg);
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault(); if (btn.disabled) return;
+      btn.disabled = true; say(msg);
+      try { await onSubmit((text, type) => say(msg, text, type)); } catch (err) { say(msg, friendlyError(err), 'err'); }
+      btn.disabled = false;
+    });
+    return form;
+  }
+  const EXT = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
+  function checkFile(file, types, maxMb) {
+    if (!types.includes(file.type)) throw new Error(types.length === 1 ? 'الملف لازم يكون PDF.' : types.includes('application/pdf') ? 'الملف لازم يكون PDF أو صورة.' : 'الإيصال لازم يكون صورة JPG أو PNG أو WEBP.');
+    if (file.size > maxMb * 1024 * 1024) throw new Error(`حجم الملف أكبر من ${maxMb}MB.`);
+  }
+  async function upload(bucket, path, file) { must(await sb.storage.from(bucket).upload(path, file, { contentType: file.type, upsert: false })); return path; }
+  const uploadOwn = (bucket, userId, file) => upload(bucket, `${userId}/${uuid()}.${EXT[file.type]}`, file);   // فولدر الطالب نفسه
+  // نفتح التبويب فورًا (قبل الانتظار) عشان المتصفح ما يحظرهوش، وبعدين نوديه على الرابط
+  async function openLater(getUrl) {
+    const win = window.open('', '_blank');
+    try { const url = await getUrl(); if (win) { win.opener = null; win.location.href = url; } else location.href = url; }
+    catch (e) { if (win) win.close(); toast(friendlyError(e), 'err'); }
+  }
+  const openFile = (bucket, path) => openLater(async () => must(await sb.storage.from(bucket).createSignedUrl(path, 120)).signedUrl);
+  async function copyText(text, done) { try { await navigator.clipboard.writeText(text); toast(done); } catch (e) { toast(text); } }
+  const planPrice = (p) => (p.price_egp === 0 ? 'مجانًا' : `${p.price_egp} جنيه` + (p.months === 1 ? ' / شهر' : ` / ${p.months} شهور`));
+  const methodName = (m) => (m === 'instapay' ? 'إنستا باي' : 'WE Pay');
+  const isSubscribed = (p) => !!(p.subscribed_until && new Date(p.subscribed_until) > new Date());
+
+  /* ---------- قواعد الحساب (إنشاء الحساب + التسجيل العام + تغيير كلمة المرور) ---------- */
+  function checkPassword(p) { if (p.length < 8) throw new Error('كلمة المرور لازم 8 أحرف على الأقل.'); }
+  function checkSignup(v) {
+    const phoneHint = ' غير صحيح (11 رقم يبدأ بـ 010 أو 011 أو 012 أو 015).';
+    if (v.full_name.length < 3) throw new Error('اكتب اسمك بالكامل (3 أحرف على الأقل).');
+    if (!PHONE_RE.test(v.phone)) throw new Error('رقم موبايل الطالب' + phoneHint);
+    if (!v.parent_phone) throw new Error('رقم ولي الأمر إجباري.');
+    if (!PHONE_RE.test(v.parent_phone)) throw new Error('رقم ولي الأمر' + phoneHint);
+    if (!v.grade) throw new Error('اختر الصف الدراسي.');
+    if (!v.email) throw new Error('الإيميل إجباري.');
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.email)) throw new Error('الإيميل غير صحيح.');
+    checkPassword(v.password);
+  }
+  const signUp = ({ email, password, full_name, phone, parent_phone, grade }) => sb.auth.signUp({ email, password, options: { data: { full_name, phone, parent_phone, grade } } });
+
   /* ---------- الجلسة والصلاحيات ---------- */
   async function getUser() { const { data } = await sb.auth.getSession(); return data && data.session ? data.session.user : null; }
   async function getProfile(user) {
@@ -134,30 +163,18 @@
     if (admin && profile.role !== 'admin') { location.replace('lessons.html'); return null; }
     return { user, profile };
   }
-  async function loadSettings() {
-    const { data } = await sb.from('settings').select('key,value');
-    const o = {}; (data || []).forEach((r) => { o[r.key] = r.value; });
-    return o;
-  }
+  async function loadSettings() { return Object.fromEntries(must(await sb.from('settings').select('key,value')).map((r) => [r.key, r.value])); }
 
   /* ---------- الهيدر + تغيير كلمة المرور ---------- */
   function passwordModal() {
     const p1 = h('input', { class: 'form-input', type: 'password', autocomplete: 'new-password', minlength: '8', required: true, placeholder: '8 أحرف على الأقل' });
     const p2 = h('input', { class: 'form-input', type: 'password', autocomplete: 'new-password', required: true, placeholder: 'أعد كتابتها' });
-    const msg = h('p', { class: 'pf-msg', role: 'alert' });
-    const btn = h('button', { class: 'pf-btn', type: 'submit', style: 'width:100%' }, 'حفظ كلمة المرور');
-    const form = h('form', {}, h('div', { class: 'pf-field' }, h('label', { text: 'كلمة المرور الجديدة' }), p1), h('div', { class: 'pf-field' }, h('label', { text: 'تأكيد كلمة المرور' }), p2), btn, msg);
-    const m = openModal({ title: 'تغيير كلمة المرور', body: form });
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault(); msg.className = 'pf-msg';
-      if (p1.value.length < 8) { msg.className = 'pf-msg err'; msg.textContent = 'كلمة المرور لازم 8 أحرف على الأقل.'; return; }
-      if (p1.value !== p2.value) { msg.className = 'pf-msg err'; msg.textContent = 'كلمتا المرور غير متطابقتين.'; return; }
-      btn.disabled = true;
-      const { error } = await sb.auth.updateUser({ password: p1.value });
-      btn.disabled = false;
-      if (error) { msg.className = 'pf-msg err'; msg.textContent = friendlyError(error); return; }
+    const m = openModal({ title: 'تغيير كلمة المرور', body: makeForm([field('كلمة المرور الجديدة', p1), field('تأكيد كلمة المرور', p2)], 'حفظ كلمة المرور', async () => {
+      checkPassword(p1.value);
+      if (p1.value !== p2.value) throw new Error('كلمتا المرور غير متطابقتين.');
+      must(await sb.auth.updateUser({ password: p1.value }));
       toast('تم تغيير كلمة المرور ✅'); m.close();
-    });
+    }) });
   }
   function renderHeader({ active, profile }) {
     const host = $('#platformHeader'); if (!host) return;
@@ -173,95 +190,6 @@
         h('button', { class: 'pf-btn ghost sm', type: 'button', onclick: async () => { await sb.auth.signOut(); location.replace('login.html'); } }, 'خروج')))));
   }
 
-  /* ---------- الفيديو: نقبل فقط مصادر معروفة ونبني الرابط بأنفسنا ---------- */
-  const ID11 = /^[\w-]{11}$/;
-  function youtubeId(input) {
-    input = String(input || '').trim();
-    if (ID11.test(input)) return input;
-    try {
-      const u = new URL(input);
-      if (u.hostname === 'youtu.be') { const id = u.pathname.slice(1).split('/')[0]; return ID11.test(id) ? id : null; }
-      if (/(^|\.)youtube(-nocookie)?\.com$/.test(u.hostname)) {
-        const v = u.searchParams.get('v'); if (v && ID11.test(v)) return v;
-        const m = u.pathname.match(/\/(embed|shorts|live|v)\/([\w-]{11})/); if (m) return m[2];
-      }
-    } catch (e) { /* not a URL */ }
-    return null;
-  }
-  // Google Drive: الملف لازم يكون متاح لأي حد معاه الرابط. نقبل رابط الملف أو الـ ID فقط.
-  function driveId(input) {
-    input = String(input || '').trim();
-    if (/^[\w-]{20,}$/.test(input)) return input;
-    try {
-      const u = new URL(input);
-      if (u.hostname !== 'drive.google.com' && u.hostname !== 'docs.google.com') return null;
-      const m = u.pathname.match(/\/file\/d\/([\w-]{20,})/); if (m) return m[1];
-      const id = u.searchParams.get('id'); if (id && /^[\w-]{20,}$/.test(id)) return id;
-    } catch (e) { /* not a URL */ }
-    return null;
-  }
-  function vimeoId(input) { const m = String(input || '').trim().match(/^(\d{6,12})$|vimeo\.com\/(?:video\/)?(\d{6,12})/); return m ? (m[1] || m[2]) : null; }
-  function normalizeVideo(provider, input) {
-    input = String(input || '').trim();
-    if (provider === 'youtube') return youtubeId(input);
-    if (provider === 'vimeo') return vimeoId(input);
-    if (provider === 'drive') return driveId(input);
-    if (provider === 'bunny') return /^https:\/\/iframe\.mediadelivery\.net\/embed\/[\w\-\/]+(\?[^\s]*)?$/.test(input) ? input : null;
-    if (provider === 'url') return /^https:\/\/[^\s]+\.(mp4|webm|m3u8)(\?[^\s]*)?$/i.test(input) ? input : null;
-    return null;
-  }
-  function detectProvider(input) {
-    input = String(input || '');
-    if (/youtu\.?be/.test(input)) return 'youtube';
-    if (/vimeo\.com/.test(input)) return 'vimeo';
-    if (/drive\.google\.com|docs\.google\.com/.test(input)) return 'drive';
-    if (/mediadelivery\.net/.test(input)) return 'bunny';
-    if (/\.(mp4|webm|m3u8)(\?|$)/i.test(input)) return 'url';
-    return null;
-  }
-  function embedUrl(provider, ref) {
-    if (provider === 'youtube') { const id = youtubeId(ref); return id ? `https://www.youtube-nocookie.com/embed/${id}?rel=0&modestbranding=1&playsinline=1&fs=0` : null; }
-    if (provider === 'vimeo') { const id = vimeoId(ref); return id ? `https://player.vimeo.com/video/${id}?dnt=1` : null; }
-    if (provider === 'drive') { const id = driveId(ref); return id ? `https://drive.google.com/file/d/${id}/preview` : null; }
-    if (provider === 'bunny') return normalizeVideo('bunny', ref);
-    return null;
-  }
-  // المشغّل مع علامة مائية متحركة باسم الطالب ورقمه (تقلل مشاركة الحصص)
-  function buildPlayer(media, profile) {
-    const wrap = h('div', { class: 'pf-player' });
-    let inner;
-    if (media.provider === 'url') {
-      const src = normalizeVideo('url', media.video_ref);
-      if (!src) return h('p', { class: 'pf-empty', text: 'رابط الفيديو غير صالح. بلّغ الأدمن.' });
-      inner = h('video', { src, controls: true, controlslist: 'nodownload nofullscreen', disablepictureinpicture: true, playsinline: true, preload: 'metadata' });
-    } else {
-      const src = embedUrl(media.provider, media.video_ref);
-      if (!src) return h('p', { class: 'pf-empty', text: 'رابط الفيديو غير صالح. بلّغ الأدمن.' });
-      inner = h('iframe', { src, title: 'الحصة', allow: 'accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture', referrerpolicy: 'strict-origin-when-cross-origin', sandbox: 'allow-scripts allow-same-origin allow-presentation' });
-    }
-    const wm = h('div', { class: 'pf-wm', 'aria-hidden': 'true', text: `${(profile && profile.full_name) || ''} • ${(profile && profile.phone) || ''}` });
-    const fs = h('button', { class: 'pf-fs', type: 'button', onclick: () => { if (document.fullscreenElement) document.exitFullscreen(); else if (wrap.requestFullscreen) wrap.requestFullscreen(); } }, '⛶ ملء الشاشة');
-    wrap.append(inner, wm, fs);
-    return wrap;
-  }
-
-  // خانة كود الخصم: «تطبيق» بيعرض السعر الجديد من السيرفر، والسيرفر بيحسب السعر النهائي تاني وقت الطلب
-  function couponField(target, getPrice) {
-    const input = h('input', { class: 'form-input', type: 'text', maxlength: '30', dir: 'ltr', placeholder: 'لو معاك كود (مثال: OFF20)', style: 'text-transform:uppercase' });
-    const out = h('small', { role: 'status' });
-    const apply = h('button', { class: 'pf-btn ghost sm', type: 'button', onclick: async () => {
-      const code = input.value.trim(); if (!code) { out.textContent = ''; return; }
-      apply.disabled = true;
-      const { data, error } = await sb.rpc('check_coupon', { p_code: code, p_target: target, p_price: getPrice() });
-      apply.disabled = false;
-      out.style.color = error ? '#f87171' : '#4ade80';
-      out.textContent = error ? friendlyError(error) : `✅ الخصم ${data.discount} ج — المطلوب تحويله: ${data.final} جنيه`;
-    } }, 'تطبيق');
-    input.addEventListener('input', () => { out.textContent = ''; });
-    const el = h('div', { class: 'pf-field' }, h('label', { text: 'كود خصم' }), h('div', { style: 'display:flex;gap:.5rem' }, input, apply), out);
-    return { el, code: () => input.value.trim().toUpperCase() || null, reset: () => { out.textContent = ''; } };
-  }
-
   // معرّف ثابت للجهاز ده (لتنبيه الأدمن لو الحساب اتفتح من أجهزة كتير — مفيش منع)
   function touchDevice() {
     try {
@@ -271,6 +199,7 @@
     } catch (e) { /* التخزين مقفول: مش مهم */ }
   }
 
-  window.MH = { sb, couponField, touchDevice, $, $$, h, toast, openModal, friendlyError, getUser, getProfile, requireUser, loadSettings, renderHeader, passwordModal,
-    normalizeVideo, detectProvider, embedUrl, buildPlayer, GRADES, GRADE_INFO, loadGrades, PHONE_RE, cleanEmail, uuid, fmtDate, gradeLabel, CFG };
+  window.MH = { sb, CFG, $, $$, h, toast, openModal, friendlyError, getUser, getProfile, requireUser, touchDevice, loadSettings, renderHeader,
+    say, field, must, digitsOnly, phoneInput, gradeOptions, makeForm, checkFile, upload, uploadOwn, openLater, openFile, copyText, planPrice, methodName, isSubscribed, checkPassword, checkSignup, signUp,
+    GRADES, GRADE_INFO, loadGrades, PHONE_RE, cleanEmail, uuid, fmtDate, gradeLabel, LETTERS: ['أ', 'ب', 'ج', 'د', 'هـ', 'و'] };
 })();

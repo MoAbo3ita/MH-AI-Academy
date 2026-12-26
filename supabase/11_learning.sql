@@ -2,6 +2,7 @@
 -- 11_learning.sql — المرحلة 2: اختبار لكل حصة + واجبات + تقرير ولي الأمر + شهادة إتمام
 -- آمن للتشغيل أكتر من مرة. شغّله بعد 10_ops_report.sql.
 -- =====================================================================
+set check_function_bodies = off;   -- الدوال هنا بآخر شكل ليها، وبعضها بيستخدم جداول من ملفات بعد كده
 
 -- ---------------------------------------------------------------------
 -- 1) أسئلة الاختبار (اختيار من متعدد). الجدول للأدمن بس: الإجابة الصح عمرها ما بتوصل للطالب.
@@ -40,19 +41,18 @@ revoke all on public.quiz_attempts from anon, authenticated;
 grant select on public.quiz_attempts to authenticated;   -- الإضافة من submit_quiz بس
 
 -- أسئلة الحصة للطالب (من غير الإجابة الصح) — لازم يكون له وصول للحصة
-drop function if exists public.lesson_quiz(uuid);   -- ملف 15 بيغيّر شكلها
-create or replace function public.lesson_quiz(p_lesson uuid)
-returns table (id uuid, question text, options text[])
+drop function if exists public.lesson_quiz(uuid);
+create function public.lesson_quiz(p_lesson uuid)
+returns table (id uuid, question text, options text[], kind text, qtype text, code text)
 language sql stable security definer set search_path = public
 as $$
-  select q.id, q.question, q.options from public.quiz_questions q
+  select q.id, q.question, q.options, q.kind, q.qtype, q.code from public.quiz_questions q
    where q.lesson_id = p_lesson and public.has_access('lesson', p_lesson)
    order by q.sort_order, q.created_at;
 $$;
 revoke all on function public.lesson_quiz(uuid) from public, anon;
 grant execute on function public.lesson_quiz(uuid) to authenticated;
 
--- التصحيح على السيرفر. p_answers = {"<question id>": <رقم الاختيار>}
 create or replace function public.submit_quiz(p_lesson uuid, p_answers jsonb)
 returns jsonb
 language plpgsql security definer set search_path = public
@@ -61,14 +61,28 @@ declare v_total int; v_score int; v_results jsonb;
 begin
   if auth.uid() is null or not public.has_access('lesson', p_lesson) then raise exception 'غير مسموح'; end if;
   if jsonb_typeof(coalesce(p_answers, 'null')) <> 'object' then raise exception 'إجابات غير صالحة'; end if;
-  select count(*)::int,
-         count(*) filter (where (p_answers->>q.id::text) ~ '^\d{1,2}$' and (p_answers->>q.id::text)::int = q.correct)::int,
-         coalesce(jsonb_agg(jsonb_build_object('id', q.id, 'correct', q.correct,
-                  'chosen', case when (p_answers->>q.id::text) ~ '^\d{1,2}$' then (p_answers->>q.id::text)::int end)
-                  order by q.sort_order, q.created_at), '[]')
-    into v_total, v_score, v_results
-    from public.quiz_questions q where q.lesson_id = p_lesson;
-  if v_total = 0 then raise exception 'الحصة دي مفيهاش اختبار'; end if;
+  if not exists (select 1 from public.quiz_questions where lesson_id = p_lesson) then raise exception 'الحصة دي مفيهاش اختبار'; end if;
+
+  with g as (
+    select q.*, p_answers->>q.id::text as given,
+           (q.kind = 'mcq' or q.qtype = 'code_output_written') as graded
+      from public.quiz_questions q where q.lesson_id = p_lesson
+  ), r as (
+    select g.*,
+           case when g.kind = 'mcq' then (case when g.given ~ '^\d{1,2}$' then g.given::int end) end as chosen,
+           case when g.kind = 'mcq' then (g.given ~ '^\d{1,2}$' and g.given::int = g.correct)
+                when g.qtype = 'code_output_written' then (g.given is not null and private.quiz_norm(g.given) = private.quiz_norm(g.answer_text))
+           end as ok
+      from g
+  )
+  select count(*) filter (where graded)::int,
+         count(*) filter (where ok)::int,
+         coalesce(jsonb_agg(jsonb_build_object(
+           'id', id, 'kind', kind, 'graded', graded, 'ok', ok, 'correct', correct, 'chosen', chosen,
+           'given', case when kind = 'written' then left(coalesce(given, ''), 500) end,
+           'answer_text', answer_text, 'explanation', explanation) order by sort_order, created_at), '[]')
+    into v_total, v_score, v_results from r;
+
   insert into public.quiz_attempts (user_id, lesson_id, score, total, answers) values (auth.uid(), p_lesson, v_score, v_total, p_answers);
   return jsonb_build_object('score', v_score, 'total', v_total, 'results', v_results);
 end;

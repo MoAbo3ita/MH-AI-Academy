@@ -1,14 +1,14 @@
 (async function () {
   'use strict';
   const M = window.MH; if (!M) return;
-  const { sb, h, $, $$, toast, openModal, friendlyError, requireUser, renderHeader, loadSettings, buildPlayer, PHONE_RE, uuid, GRADES, fmtDate, gradeLabel, CFG } = M;
+  const { sb, h, $, $$, toast, openModal, friendlyError, requireUser, renderHeader, loadSettings, buildPlayer, paymentForm, field, makeForm, openFile, methodName, LETTERS, GRADES, fmtDate, gradeLabel } = M;
 
   // نبدأ تحميل الحصص/الملفات/الطلبات فورًا بالتوازي مع البروفايل (بدل ما نستنى البروفايل الأول)
   const fetchAll = (uid) => Promise.all([
     sb.from('lessons').select('*').order('sort_order', { ascending: true }).order('created_at', { ascending: true }),
     sb.from('pdf_files').select('*').order('sort_order', { ascending: true }).order('created_at', { ascending: true }),
     sb.from('orders').select('*').eq('user_id', uid).order('created_at', { ascending: false }),
-    loadSettings(),
+    loadSettings().catch(() => ({})),
     M.loadGrades()
   ]);
   let early = M.getUser().then((u) => (u ? fetchAll(u.id) : null)).catch(() => null);
@@ -38,9 +38,10 @@
   }
 
   /* ---------- منطق الوصول (العرض فقط — الحماية الحقيقية في قاعدة البيانات) ---------- */
-  const isSubscribed = () => !!(profile.subscribed_until && new Date(profile.subscribed_until) > new Date());
+  const isSubscribed = () => M.isSubscribed(profile);
+  const myGrade = (item) => item.grade === 'all' || item.grade === profile.grade;   // الاشتراك بيفتح صف الطالب بس
   const bundleOwned = (lessonId) => orders.some((o) => o.item_type === 'bundle' && o.item_id === lessonId && o.status === 'approved');
-  const hasAccess = (type, item) => profile.role === 'admin' || item.is_free || (item.for_subscribers && isSubscribed()) || orders.some((o) => o.item_type === type && o.item_id === item.id && o.status === 'approved')
+  const hasAccess = (type, item) => profile.role === 'admin' || item.is_free || (item.for_subscribers && isSubscribed() && myGrade(item)) || orders.some((o) => o.item_type === type && o.item_id === item.id && o.status === 'approved')
     || (type === 'lesson' && bundleOwned(item.id)) || (type === 'pdf' && allLessons.some((l) => l.pdf_id === item.id && bundleOwned(l.id)));
   // باقة (حصة + ملف): الحصة مربوطة بملف منشور غير مجاني وليها سعر باقة
   const bundleFile = (l) => (l.pdf_id && l.bundle_price_egp != null && !l.is_free && l.allow_purchase !== false) ? pdfs.find((p) => p.id === l.pdf_id && !p.is_free) || null : null;
@@ -56,10 +57,10 @@
     return [item.for_subscribers ? h('span', { class: 'pf-badge lock' }, '⭐ للمشتركين') : null, canBuy(item) ? h('span', { class: 'pf-badge lock' }, `🔒 ${item.price_egp} ج`) : null];
   }
   function actions(type, item) {
-    const open = type === 'lesson' ? () => openLesson(item) : () => openPdf(item);
+    const open = type === 'lesson' ? () => openLesson(item) : () => openFile('pdfs', item.file_path);
     const openLabel = type === 'lesson' ? '▶ شاهد الحصة' : '⬇ فتح الملف';
     const lf = type === 'lesson' && item.pdf_id ? pdfs.find((p) => p.id === item.pdf_id && p.lesson_only) : null;   // ملف الحصة (لو اشتراه لوحده يفتحه من هنا)
-    const fileBtn = lf && hasAccess('pdf', lf) ? h('button', { class: 'pf-btn ghost', type: 'button', onclick: () => openPdf(lf) }, '⬇ ملف الحصة') : null;
+    const fileBtn = lf && hasAccess('pdf', lf) ? h('button', { class: 'pf-btn ghost', type: 'button', onclick: () => openFile('pdfs', lf.file_path) }, '⬇ ملف الحصة') : null;
     if (hasAccess(type, item)) return fileBtn ? [h('button', { class: 'pf-btn', type: 'button', onclick: open }, openLabel), fileBtn] : h('button', { class: 'pf-btn', type: 'button', onclick: open }, openLabel);
     const out = []; if (fileBtn) out.push(fileBtn);
     const bf = type === 'lesson' ? bundleFile(item) : null;
@@ -74,7 +75,8 @@
       }
     }
     if (item.for_subscribers) {                           // أو الاشتراك
-      if (settings.registration_mode === 'subscription') out.push(h('a', { class: canBuy(item) ? 'pf-btn ghost' : 'pf-btn', href: 'register.html' }, canBuy(item) ? 'أو اشترك وافتح كل المحتوى' : '⭐ اشترك للمشاهدة'));
+      if (isSubscribed()) { if (!canBuy(item)) out.push(h('button', { class: 'pf-btn ghost', type: 'button', disabled: true }, 'لمشتركين ' + gradeLabel(item.grade))); }   // مشترك في صف تاني
+      else if (settings.registration_mode === 'subscription') out.push(h('a', { class: canBuy(item) ? 'pf-btn ghost' : 'pf-btn', href: 'register.html' }, canBuy(item) ? 'أو اشترك وافتح محتوى صفّك' : '⭐ اشترك للمشاهدة'));
       else if (!canBuy(item)) out.push(h('button', { class: 'pf-btn ghost', type: 'button', disabled: true }, 'متاح للمشتركين فقط'));
     }
     return out;
@@ -93,7 +95,7 @@
     host.replaceChildren();
     if (profile.role === 'admin') return;
     if (isSubscribed()) host.append(h('div', { class: 'pf-note', style: 'border-color:rgba(74,222,128,.4)' }, '✅ اشتراكك ساري حتى ', h('strong', { text: fmtDate(profile.subscribed_until) })));
-    else if (settings.registration_mode === 'subscription') host.append(h('div', { class: 'pf-note' }, 'لسه ما اشتركتش؟ ', h('a', { class: 'pf-link', href: 'register.html', text: 'اشترك الآن' }), ' وافتح كل المحتوى المخصص للمشتركين.'));
+    else if (settings.registration_mode === 'subscription') host.append(h('div', { class: 'pf-note' }, 'لسه ما اشتركتش؟ ', h('a', { class: 'pf-link', href: 'register.html', text: 'اشترك الآن' }), ' وافتح كل محتوى صفّك المخصص للمشتركين.'));
   }
 
   /* ---------- العرض ---------- */
@@ -101,7 +103,7 @@
     toolbar.replaceChildren();
     if (tab === 'orders') return;
     const sel = h('select', { class: 'form-input', 'aria-label': 'تصفية بالصف', onchange: (e) => { gradeFilter = e.target.value; render(); } },
-      h('option', { value: '' }, 'كل الصفوف'), ...GRADES.map((g) => h('option', { value: g }, g)));
+      M.gradeOptions(GRADES, 'كل الصفوف'));
     sel.value = gradeFilter; toolbar.append(sel);
   }
   function render() {
@@ -120,7 +122,7 @@
       const src = o.item_type === 'lesson' ? lessons : pdfs; const it = src.find((x) => x.id === o.item_id); return it ? it.title : (o.item_type === 'lesson' ? 'حصة' : 'ملف'); };
     const label = { pending: 'قيد المراجعة ⏳', approved: 'تم القبول ✓', rejected: 'مرفوض' };
     content.replaceChildren(h('div', { class: 'pf-grid' }, orders.map((o) => h('article', { class: 'pf-card glass-card' },
-      h('div', { class: 'pf-meta' }, h('span', { class: 'pf-badge ' + o.status }, label[o.status] || o.status), h('span', { class: 'pf-badge off' }, o.method === 'instapay' ? 'إنستا باي' : 'WE Pay')),
+      h('div', { class: 'pf-meta' }, h('span', { class: 'pf-badge ' + o.status }, label[o.status] || o.status), h('span', { class: 'pf-badge off' }, methodName(o.method))),
       h('h3', { text: title(o) }),
       h('div', { class: 'pf-kv' }, h('span', {}, 'المبلغ'), h('span', {}, `${o.amount_egp} ج`)),
       h('div', { class: 'pf-kv' }, h('span', {}, 'التاريخ'), h('span', {}, fmtDate(o.created_at))),
@@ -145,13 +147,12 @@
       sb.from('quiz_attempts').select('score,total').eq('lesson_id', lesson.id).eq('user_id', user.id).order('created_at', { ascending: false }).limit(1)]);
     if (!qs || !qs.length) return null;
     const box = h('section', { class: 'glass-card', style: 'padding:1.2rem;margin-top:1.2rem' });
-    const L = ['أ', 'ب', 'ج', 'د', 'هـ', 'و'];
     const form = h('form', { novalidate: true }, qs.map((q, i) => h('fieldset', { style: 'border:0;padding:0;margin:0 0 1.2rem', 'data-q': q.id, 'data-kind': q.kind || 'mcq' },
       h('legend', { style: 'font-weight:800;margin-bottom:.5rem', text: `${i + 1}. ${q.question}` }),
       q.code ? h('pre', { class: 'pf-code', text: q.code }) : null,
       q.kind === 'written'
         ? h('textarea', { class: 'form-input', rows: '2', maxlength: '500', dir: q.qtype === 'code_output_written' ? 'ltr' : 'auto', placeholder: q.qtype === 'code_output_written' ? 'اكتب الناتج بالظبط' : 'اكتب إجابتك' })
-        : h('div', { class: 'pf-pay', style: 'flex-direction:column;align-items:stretch' }, q.options.map((o, k) => h('label', {}, h('input', { type: 'radio', name: 'q' + i, value: String(k) }), ` ${L[k]}) ${o}`))))));
+        : h('div', { class: 'pf-pay', style: 'flex-direction:column;align-items:stretch' }, q.options.map((o, k) => h('label', {}, h('input', { type: 'radio', name: 'q' + i, value: String(k) }), ` ${LETTERS[k]}) ${o}`))))));
     const msg = h('p', { class: 'pf-msg', role: 'alert' }), btn = h('button', { class: 'pf-btn', type: 'submit' }, 'سلّم الإجابات');
     form.append(btn, msg);
     form.addEventListener('submit', async (e) => {
@@ -196,34 +197,18 @@
     if (sub) box.append(h('p', { class: 'pf-badge pending', text: '⏳ سلّمت الواجب ومستني التصحيح (تقدر تبدّل الملف)' }));
     const file = h('input', { class: 'form-input', type: 'file', accept: 'application/pdf,image/jpeg,image/png,image/webp' });
     const note = h('input', { class: 'form-input', type: 'text', maxlength: '500', placeholder: 'ملاحظة للمدرس (اختياري)' });
-    const msg = h('p', { class: 'pf-msg', role: 'alert' }), btn = h('button', { class: 'pf-btn', type: 'submit' }, sub ? 'بدّل الملف' : 'سلّم الواجب');
-    const form = h('form', { novalidate: true }, h('div', { class: 'pf-field' }, h('label', { text: 'ملف الواجب' }), file, h('small', { text: 'PDF أو صورة، حتى 10MB.' })), h('div', { class: 'pf-field' }, note), btn, msg);
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault(); msg.className = 'pf-msg err';
+    box.append(makeForm([field('ملف الواجب', file, 'PDF أو صورة، حتى 10MB.'), h('div', { class: 'pf-field' }, note)], sub ? 'بدّل الملف' : 'سلّم الواجب', async (status) => {
       const f = file.files[0];
-      if (!f) return (msg.textContent = 'اختار الملف الأول.');
-      const ext = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[f.type];
-      if (!ext) return (msg.textContent = 'الملف لازم يكون PDF أو صورة.');
-      if (f.size > 10 * 1024 * 1024) return (msg.textContent = 'حجم الملف أكبر من 10MB.');
-      btn.disabled = true; msg.className = 'pf-msg'; msg.textContent = 'جارٍ الرفع…';
-      const path = `${user.id}/${uuid()}.${ext}`;
-      const up = await sb.storage.from('homework').upload(path, f, { contentType: f.type, upsert: false });
-      if (up.error) { btn.disabled = false; msg.className = 'pf-msg err'; msg.textContent = friendlyError(up.error); return; }
+      if (!f) throw new Error('اختار الملف الأول.');
+      M.checkFile(f, ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'], 10);
+      status('جارٍ الرفع…');
+      const path = await M.uploadOwn('homework', user.id, f);
       const { data: old, error } = await sb.rpc('submit_homework', { p_lesson: lesson.id, p_path: path, p_note: note.value.trim() });
-      if (error) { await sb.storage.from('homework').remove([path]); btn.disabled = false; msg.className = 'pf-msg err'; msg.textContent = friendlyError(error); return; }
+      if (error) { await sb.storage.from('homework').remove([path]); throw error; }
       if (old) sb.storage.from('homework').remove([old]).then(() => {}, () => {});
       box.replaceWith(await homeworkBox(lesson)); toast('تم تسليم الواجب ✅');
-    });
-    box.append(form);
+    }, false));
     return box;
-  }
-
-  /* ---------- فتح PDF بلينك مؤقت ---------- */
-  async function openPdf(pdf) {
-    const win = window.open('', '_blank'); // نفتحها فورًا لتفادي حظر النوافذ
-    const { data, error } = await sb.storage.from('pdfs').createSignedUrl(pdf.file_path, 120);
-    if (error || !data) { if (win) win.close(); return toast(friendlyError(error || 'تعذّر فتح الملف'), 'err'); }
-    if (win) { win.opener = null; win.location.href = data.signedUrl; } else location.href = data.signedUrl;
   }
 
   /* ---------- اختيار الباقة: الحصة / الملف / الاتنين ---------- */
@@ -250,50 +235,15 @@
   function openPurchase(type, item) {
     const price = type === 'bundle' ? item.bundle_price_egp : item.price_egp;
     const pf = type === 'bundle' ? pdfs.find((p) => p.id === item.pdf_id) : null;
-    const numbers = { instapay: settings.instapay_number || '01555109204', wepay: settings.wepay_number || '01559160083' };
-    let method = 'instapay';
-    const rI = h('label', {}, h('input', { type: 'radio', name: 'method', value: 'instapay', checked: true, onchange: () => { method = 'instapay'; } }), 'إنستا باي', h('span', { class: 'pf-num', text: numbers.instapay }));
-    const rW = h('label', {}, h('input', { type: 'radio', name: 'method', value: 'wepay', onchange: () => { method = 'wepay'; } }), 'WE Pay', h('span', { class: 'pf-num', text: numbers.wepay }));
-    const phone = h('input', { class: 'form-input', type: 'tel', inputmode: 'numeric', maxlength: '11', dir: 'ltr', placeholder: '01xxxxxxxxx', value: profile.phone || '', required: true });
-    const ref = h('input', { class: 'form-input', type: 'text', maxlength: '60', dir: 'ltr', placeholder: 'اختياري لو رفعت صورة الإيصال' });
-    const file = h('input', { class: 'form-input', type: 'file', accept: 'image/jpeg,image/png,image/webp' });
-    const coupon = M.couponField(type, () => price);
-    const msg = h('p', { class: 'pf-msg', role: 'alert' });
-    const btn = h('button', { class: 'pf-btn', type: 'submit', style: 'width:100%' }, 'إرسال الطلب');
-    const copy = h('button', { class: 'pf-btn ghost sm', type: 'button', onclick: async () => { const n = numbers[method]; try { await navigator.clipboard.writeText(n); toast('تم نسخ الرقم'); } catch (e) { toast(n); } } }, 'نسخ رقم الدفع');
-    const form = h('form', { novalidate: true },
-      h('div', { class: 'pf-note' }, `${type === 'bundle' ? 'الباقة' : type === 'lesson' ? 'الحصة' : 'الملف'}: `, h('strong', { text: item.title + (pf ? ' + ' + pf.title : '') }), h('br'), `المبلغ المطلوب: `, h('strong', { text: `${price} جنيه` }), h('br'), 'حوّل المبلغ على أحد الأرقام، ثم اكتب رقم الموبايل اللي حوّلت منه وارفع صورة الإيصال. هنراجع الدفع ونفعّل لك، وهيوصلك إيميل بالتفعيل (ومعاه الملف لو اشتريته).'),
-      coupon.el, h('div', { class: 'pf-pay' }, rI, rW), h('div', { style: 'margin-bottom:1rem' }, copy),
-      h('div', { class: 'pf-field' }, h('label', { text: 'رقم الموبايل اللي حوّلت منه' }), phone),
-      h('div', { class: 'pf-field' }, h('label', { text: 'رقم العملية (اختياري)' }), ref),
-      h('div', { class: 'pf-field' }, h('label', { text: 'صورة الإيصال' }), file, h('small', { text: 'صورة (JPG/PNG/WEBP) حتى 5MB. لازم ترفع الصورة أو تكتب رقم العملية.' })),
-      btn, msg);
-    const m = openModal({ title: 'إتمام الدفع', body: form });
-    phone.addEventListener('input', () => { phone.value = phone.value.replace(/\D/g, '').slice(0, 11); });
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault(); msg.className = 'pf-msg';
-      const fail = (t) => { msg.className = 'pf-msg err'; msg.textContent = t; };
-      const f = file.files[0], txn = ref.value.trim();
-      if (!PHONE_RE.test(phone.value.trim())) return fail('رقم الموبايل غير صحيح.');
-      if (!f && !txn) return fail('ارفع صورة الإيصال أو اكتب رقم العملية.');
-      if (f && !/^image\/(jpeg|png|webp)$/.test(f.type)) return fail('الإيصال لازم يكون صورة JPG أو PNG أو WEBP.');
-      if (f && f.size > 5 * 1024 * 1024) return fail('حجم الصورة أكبر من 5MB.');
-      btn.disabled = true; btn.textContent = 'جارٍ الإرسال…';
-      let receiptPath = null;
-      try {
-        if (f) {
-          const ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[f.type];
-          receiptPath = `${user.id}/${uuid()}.${ext}`;
-          const up = await sb.storage.from('receipts').upload(receiptPath, f, { contentType: f.type, upsert: false });
-          if (up.error) throw up.error;
-        }
-        const ins = await sb.from('orders').insert({ item_type: type, item_id: item.id, method, sender_phone: phone.value.trim(), transaction_ref: txn, receipt_path: receiptPath, ...(coupon.code() ? { coupon_code: coupon.code() } : {}) });
-        if (ins.error) { if (receiptPath) await sb.storage.from('receipts').remove([receiptPath]); throw ins.error; }
-        m.close(); toast('تم إرسال طلبك ✅ هنراجعه ونفعّل لك الحصة.');
+    const { form } = paymentForm({ target: type, price: () => price, senderPhone: profile.phone, settings, userId: user.id, submitLabel: 'إرسال الطلب',
+      intro: h('div', { class: 'pf-note' }, `${type === 'bundle' ? 'الباقة' : type === 'lesson' ? 'الحصة' : 'الملف'}: `, h('strong', { text: item.title + (pf ? ' + ' + pf.title : '') }), h('br'), `المبلغ المطلوب: `, h('strong', { text: `${price} جنيه` }), h('br'), 'حوّل المبلغ على أحد الأرقام، ثم اكتب رقم الموبايل اللي حوّلت منه وارفع صورة الإيصال. هنراجع الدفع ونفعّل لك، وهيوصلك إيميل بالتفعيل (ومعاه الملف لو اشتريته).'),
+      save: (payment) => sb.from('orders').insert({ item_type: type, item_id: item.id, ...payment }),
+      done: async () => {
+        m.close(); toast('تم إرسال طلبك ✅ هنراجعه ونفعّل لك.');
         const o = await sb.from('orders').select('*').eq('user_id', user.id).order('created_at', { ascending: false });
         orders = o.data || orders; tab = 'orders'; render();
-      } catch (err) { fail(friendlyError(err)); btn.disabled = false; btn.textContent = 'إرسال الطلب'; }
-    });
+      } });
+    const m = openModal({ title: 'إتمام الدفع', body: form });
   }
 
   $$('#tabs .pf-tab').forEach((t) => t.addEventListener('click', () => { tab = t.dataset.tab; render(); }));

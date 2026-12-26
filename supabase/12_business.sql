@@ -122,19 +122,6 @@ returns jsonb language sql stable security definer set search_path = public as $
 $$;
 revoke all on function private.multi_device_students() from public, anon, authenticated;
 
--- التقرير اليومي بقى فيه قايمة تعدد الأجهزة
-create or replace function private.send_daily_report()
-returns jsonb language plpgsql security definer set search_path = public, private as $$
-declare v jsonb;
-begin
-  v := private.daily_report_data();
-  begin v := v || jsonb_build_object('multi_device', private.multi_device_students());
-  exception when others then raise warning 'multi_device skipped: %', sqlerrm; end;
-  perform private.notify('daily_report', jsonb_build_object('report', v));
-  return v;
-end; $$;
-revoke all on function private.send_daily_report() from public, anon, authenticated;
-
 -- ---------------------------------------------------------------------
 -- 3) لوحة الإحصائيات (للأدمن)
 -- ---------------------------------------------------------------------

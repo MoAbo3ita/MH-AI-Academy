@@ -7,6 +7,7 @@
 --   • خانة إيميل اختيارية في التسجيل العام
 -- شغّله بعد 01..05. آمن لإعادة التشغيل.
 -- =====================================================================
+set check_function_bodies = off;   -- الدوال هنا بآخر شكل ليها، وبعضها بيستخدم جداول من ملفات بعد كده
 
 -- 1) ملف الحصة: صف في pdf_files بس مخفي من قسم الملفات
 alter table public.pdf_files add column if not exists lesson_only boolean not null default false;
@@ -83,7 +84,7 @@ $$;
 revoke all on function public.student_progress() from public, anon;
 grant execute on function public.student_progress() to authenticated;
 
--- 5) إلغاء الاشتراك بسبب (بيتبعت للطالب) — الدالة القديمة بتفضل شغالة بدون سبب
+-- 5) إلغاء الاشتراك بسبب (بيتبعت للطالب)
 create or replace function public.revoke_subscription(p_user uuid, p_reason text)
 returns void
 language plpgsql security definer set search_path = public, private
@@ -100,64 +101,42 @@ $$;
 revoke all on function public.revoke_subscription(uuid, text) from public, anon;
 grant execute on function public.revoke_subscription(uuid, text) to authenticated;
 
--- 6) إيميل عند تفعيل/تمديد الاشتراك (قبول طلب | إضافة يدوية لطالب جديد | تمديد)
-create or replace function private.on_subscribed_until()
-returns trigger language plpgsql security definer set search_path = public, private as $$
-declare s public.subscriptions%rowtype; v_kind text;
-begin
-  if new.subscribed_until is not null and (old.subscribed_until is null or new.subscribed_until > old.subscribed_until) then
-    select * into s from public.subscriptions
-     where user_id = new.id and status = 'approved' and reviewed_at >= now() - interval '10 seconds'
-     order by reviewed_at desc limit 1;
-    v_kind := case when s.id is not null then 'approved'
-                   when old.subscribed_until is not null and old.subscribed_until > now() then 'extended'
-                   else 'granted' end;
-    perform private.notify('sub_approved', jsonb_build_object(
-      'student', private.student_json(new.id), 'until', new.subscribed_until, 'previous_until', old.subscribed_until, 'kind', v_kind,
-      'subscription', case when s.id is not null then private.sub_info(s) else null end));
-  end if;
-  return new;
-end; $$;
-
--- 7) التسجيل العام: بنبعت الإيميل (لو اتكتب) عشان يوصله ترحيب
-create or replace function private.on_registration()
-returns trigger language plpgsql security definer set search_path = public, private as $$
-begin
-  perform private.notify('registration', jsonb_build_object('registration',
-    jsonb_build_object('name', new.full_name, 'phone', new.phone, 'parent_phone', new.parent_phone, 'grade', new.grade, 'email', coalesce(new.email, ''))));
-  return new;
-end; $$;
-
 -- 8) متابعة انتهاء الاشتراكات (بتشتغل يوميًا): تنبيه قبل 3 أيام + إشعار يوم الانتهاء، مرة واحدة لكل تاريخ انتهاء
 alter table public.profiles add column if not exists expiry_warned_for  timestamptz;
 alter table public.profiles add column if not exists expiry_notified_for timestamptz;
 
+-- 4) متابعة الانتهاء: كل طالب لوحده محمي (غلطة في طالب مايوقّفش الباقي) + تنضيف السجل القديم
 create or replace function private.run_expiry_checks()
 returns integer
 language plpgsql security definer set search_path = public, private
 as $$
 declare r record; n integer := 0;
 begin
-  -- قبل الانتهاء بـ 3 أيام (بتوقيت القاهرة)
+  delete from private.mail_log where created_at < now() - interval '90 days';
   for r in select id, subscribed_until from public.profiles
             where role = 'student' and subscribed_until is not null and subscribed_until > now()
               and (subscribed_until at time zone 'Africa/Cairo')::date - (now() at time zone 'Africa/Cairo')::date <= 3
               and expiry_warned_for is distinct from subscribed_until
   loop
-    update public.profiles set expiry_warned_for = r.subscribed_until where id = r.id;
-    perform private.notify('sub_expiring', jsonb_build_object('student', private.student_json(r.id), 'until', r.subscribed_until,
-      'days_left', (r.subscribed_until at time zone 'Africa/Cairo')::date - (now() at time zone 'Africa/Cairo')::date));
-    n := n + 1;
+    begin
+      update public.profiles set expiry_warned_for = r.subscribed_until where id = r.id;
+      perform private.notify('sub_expiring', jsonb_build_object('student', private.student_json(r.id), 'until', r.subscribed_until,
+        'days_left', (r.subscribed_until at time zone 'Africa/Cairo')::date - (now() at time zone 'Africa/Cairo')::date));
+      n := n + 1;
+    exception when others then raise warning 'expiring skipped: %', sqlerrm;
+    end;
   end loop;
-  -- اتنهى (آخر 7 أيام بس، عشان ما نبعتش على اشتراكات قديمة)
   for r in select id, subscribed_until from public.profiles
             where role = 'student' and subscribed_until is not null
               and subscribed_until <= now() and subscribed_until > now() - interval '7 days'
               and expiry_notified_for is distinct from subscribed_until
   loop
-    update public.profiles set expiry_notified_for = r.subscribed_until where id = r.id;
-    perform private.notify('sub_expired', jsonb_build_object('student', private.student_json(r.id), 'until', r.subscribed_until));
-    n := n + 1;
+    begin
+      update public.profiles set expiry_notified_for = r.subscribed_until where id = r.id;
+      perform private.notify('sub_expired', jsonb_build_object('student', private.student_json(r.id), 'until', r.subscribed_until));
+      n := n + 1;
+    exception when others then raise warning 'expired skipped: %', sqlerrm;
+    end;
   end loop;
   return n;
 end;

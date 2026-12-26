@@ -4,6 +4,7 @@
 -- SQL Editor → New query → الصق → Run
 -- آمن لإعادة التشغيل (idempotent).
 -- =====================================================================
+set check_function_bodies = off;   -- الدوال هنا بآخر شكل ليها، وبعضها بيستخدم جداول من ملفات بعد كده
 
 -- ---------------------------------------------------------------------
 -- 1) أعمدة جديدة
@@ -43,84 +44,6 @@ returns text
 language sql stable security definer set search_path = public
 as $$
   select coalesce((select value from public.settings where key = 'registration_mode'), 'registration');
-$$;
-
-create or replace function public.is_subscribed()
-returns boolean
-language sql stable security definer set search_path = public
-as $$
-  select coalesce((select subscribed_until > now() from public.profiles where id = auth.uid()), false);
-$$;
-
--- الوصول: مجاني | للمشتركين (واشتراكه ساري) | طلب مدفوع اتقبل | أدمن
-create or replace function public.has_access(p_type text, p_id uuid)
-returns boolean
-language sql stable security definer set search_path = public
-as $$
-  select auth.uid() is not null and (
-    public.is_admin()
-    or case p_type
-      when 'lesson' then exists (
-        select 1 from public.lessons l
-        where l.id = p_id and l.is_published
-          and (l.is_free
-               or (l.for_subscribers and public.is_subscribed())
-               or exists (select 1 from public.orders o
-                          where o.user_id = auth.uid() and o.item_type = 'lesson'
-                            and o.item_id = p_id and o.status = 'approved'))
-      )
-      when 'pdf' then exists (
-        select 1 from public.pdf_files f
-        where f.id = p_id and f.is_published
-          and (f.is_free
-               or (f.for_subscribers and public.is_subscribed())
-               or exists (select 1 from public.orders o
-                          where o.user_id = auth.uid() and o.item_type = 'pdf'
-                            and o.item_id = p_id and o.status = 'approved'))
-      )
-      else false
-    end
-  );
-$$;
-
--- إنشاء البروفايل عند التسجيل (يحفظ رقم ولي الأمر لو صحيح)
-create or replace function public.handle_new_user()
-returns trigger
-language plpgsql security definer set search_path = public
-as $$
-declare
-  v_grade  text := nullif(new.raw_user_meta_data->>'grade', '');
-  v_parent text := coalesce(trim(new.raw_user_meta_data->>'parent_phone'), '');
-begin
-  insert into public.profiles (id, full_name, phone, parent_phone, grade)
-  values (
-    new.id,
-    coalesce(trim(new.raw_user_meta_data->>'full_name'), ''),
-    coalesce(trim(new.raw_user_meta_data->>'phone'), ''),
-    case when v_parent ~ '^01[0125][0-9]{8}$' then v_parent else '' end,
-    case when v_grade in ('الصف الأول الثانوي','الصف الثاني الثانوي') then v_grade else null end
-  )
-  on conflict (id) do nothing;
-  return new;
-end;
-$$;
-
--- منع الطالب من تغيير دوره أو تاريخ اشتراكه بنفسه
-create or replace function public.protect_profile_role()
-returns trigger
-language plpgsql security definer set search_path = public
-as $$
-begin
-  if auth.uid() is not null and not public.is_admin() then
-    if new.role is distinct from old.role then
-      raise exception 'غير مسموح بتغيير الدور';
-    end if;
-    if new.subscribed_until is distinct from old.subscribed_until then
-      raise exception 'غير مسموح بتغيير الاشتراك';
-    end if;
-  end if;
-  return new;
-end;
 $$;
 
 -- ---------------------------------------------------------------------
@@ -168,24 +91,33 @@ create table if not exists public.subscriptions (
 create unique index if not exists subscriptions_one_pending on public.subscriptions (user_id) where status = 'pending';
 create index if not exists subscriptions_status_idx on public.subscriptions (status, created_at desc);
 
--- السعر والحالة يحددهم السيرفر (الطالب لا يتحكم فيهم)
 create or replace function public.subscriptions_before_insert()
 returns trigger
 language plpgsql security definer set search_path = public
 as $$
-declare v_price integer;
+declare v_plan public.plans%rowtype; v_price integer; v_months integer;
 begin
-  select nullif(value, '')::integer into v_price from public.settings
-   where key = case when new.grade = 'الصف الأول الثانوي' then 'sub_price_g1' else 'sub_price_g2' end;
-  if v_price is null then raise exception 'سعر الاشتراك غير محدد'; end if;
-  new.amount_egp := v_price * new.months;
-  if not public.is_admin() then
-    if public.registration_mode() <> 'subscription' then
-      raise exception 'الاشتراك غير متاح حاليًا';
+  if new.plan_id is not null then
+    select * into v_plan from public.plans where id = new.plan_id;
+    if not found or v_plan.kind <> 'subscription' then raise exception 'الخطة غير متاحة'; end if;
+    if not public.is_admin() then
+      if not v_plan.is_active then raise exception 'الخطة غير متاحة'; end if;
+      if v_plan.grade <> 'all' and v_plan.grade <> new.grade then raise exception 'هذه الخطة مخصصة لصف آخر'; end if;
     end if;
+    v_price := v_plan.price_egp; v_months := v_plan.months;
+  else
+    if not public.is_admin() then raise exception 'اختر خطة اشتراك'; end if;
+    select nullif(value, '')::integer into v_price from public.settings
+     where key = case when new.grade = 'الصف الأول الثانوي' then 'sub_price_g1' else 'sub_price_g2' end;
+    v_months := new.months;
+    v_price := coalesce(v_price, 0) * v_months;
+  end if;
+
+  new.amount_egp := v_price;
+  new.months := v_months;
+  if not public.is_admin() then
+    if public.registration_mode() <> 'subscription' then raise exception 'الاشتراك غير متاح حاليًا'; end if;
     new.user_id := auth.uid();
-    new.months := 1;
-    new.amount_egp := v_price;
     new.status := 'pending'; new.admin_note := ''; new.reviewed_at := null; new.reviewed_by := null;
   end if;
   return new;
@@ -209,7 +141,7 @@ drop policy if exists "subscriptions_admin_delete" on public.subscriptions;
 create policy "subscriptions_admin_delete" on public.subscriptions for delete to authenticated
   using (public.is_admin());
 
--- مراجعة طلب اشتراك: القبول بيمدّ اشتراك الطالب تلقائيًا (مرة واحدة فقط لكل طلب)
+-- 4) الموافقة على الاشتراك بتحط الطالب على الصف اللي دفع فيه
 create or replace function public.review_subscription(p_id uuid, p_status text, p_note text default '', p_months integer default null)
 returns void
 language plpgsql security definer set search_path = public
@@ -229,7 +161,7 @@ begin
   if p_status = 'approved' then
     update public.profiles
        set subscribed_until = greatest(coalesce(subscribed_until, now()), now()) + make_interval(months => m),
-           grade = coalesce(grade, s.grade)
+           grade = s.grade
      where id = s.user_id;
   end if;
 end;
@@ -249,26 +181,15 @@ begin
 end;
 $$;
 
-create or replace function public.revoke_subscription(p_user uuid)
-returns void
-language plpgsql security definer set search_path = public
-as $$
-begin
-  if not public.is_admin() then raise exception 'غير مسموح'; end if;
-  update public.profiles set subscribed_until = null where id = p_user;
-end;
-$$;
-
 -- ---------------------------------------------------------------------
 -- 6) صلاحيات الـ Data API
 -- ---------------------------------------------------------------------
 grant insert on public.registrations to anon, authenticated;
 grant select, update, delete on public.registrations to authenticated;
 grant select, insert, update, delete on public.subscriptions to authenticated;
-grant execute on function public.registration_mode(), public.is_subscribed() to anon, authenticated;
+grant execute on function public.registration_mode() to anon, authenticated;
 grant execute on function public.review_subscription(uuid, text, text, integer),
-                          public.grant_subscription(uuid, integer),
-                          public.revoke_subscription(uuid) to authenticated;
+                          public.grant_subscription(uuid, integer) to authenticated;
 
 -- فحص سريع (اختياري، شغّله لوحده):
 --   select key, value from public.settings order by key;     -- لازم يظهر registration_mode = registration

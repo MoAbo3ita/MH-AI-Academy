@@ -3,6 +3,7 @@
 -- شغّله مرة واحدة من: SQL Editor → New query → Run
 -- آمن لإعادة التشغيل (idempotent) في أغلب الأجزاء.
 -- =====================================================================
+set check_function_bodies = off;   -- الدوال هنا بآخر شكل ليها، وبعضها بيستخدم جداول من ملفات بعد كده
 
 -- ---------------------------------------------------------------------
 -- 1) الجداول
@@ -99,7 +100,20 @@ as $$
   select exists (select 1 from public.profiles where id = auth.uid() and role = 'admin');
 $$;
 
--- هل يحق للمستخدم الحالي فتح هذا العنصر؟ (مجاني ومنشور، أو دفع واتقبل، أو أدمن)
+create schema if not exists private;
+
+-- 18: الاشتراك بيفتح صف الطالب بس (+ محتوى «كل الصفوف»). المجاني والمشتري بيفضل مفتوح زي ما هو.
+-- 1) هل الطالب مشترك في الصف ده؟
+create or replace function private.subscribed_to(p_grade text)
+returns boolean
+language sql stable security definer set search_path = public
+as $$
+  select exists (select 1 from public.profiles
+                 where id = auth.uid() and subscribed_until > now() and (p_grade = 'all' or p_grade = grade));
+$$;
+revoke all on function private.subscribed_to(text) from public, anon, authenticated;
+
+-- 2) محتوى المشتركين لازم يكون من صف الطالب
 create or replace function public.has_access(p_type text, p_id uuid)
 returns boolean
 language sql stable security definer set search_path = public
@@ -110,37 +124,45 @@ as $$
       when 'lesson' then exists (
         select 1 from public.lessons l
         where l.id = p_id and l.is_published
-          and (l.is_free or exists (
-                select 1 from public.orders o
-                where o.user_id = auth.uid() and o.item_type = 'lesson'
-                  and o.item_id = p_id and o.status = 'approved'))
+          and (l.is_free
+               or (l.for_subscribers and private.subscribed_to(l.grade))
+               or exists (select 1 from public.orders o
+                          where o.user_id = auth.uid() and o.status = 'approved'
+                            and o.item_type in ('lesson','bundle') and o.item_id = p_id))
       )
       when 'pdf' then exists (
         select 1 from public.pdf_files f
         where f.id = p_id and f.is_published
-          and (f.is_free or exists (
-                select 1 from public.orders o
-                where o.user_id = auth.uid() and o.item_type = 'pdf'
-                  and o.item_id = p_id and o.status = 'approved'))
+          and (f.is_free
+               or (f.for_subscribers and private.subscribed_to(f.grade))
+               or exists (select 1 from public.orders o
+                          where o.user_id = auth.uid() and o.item_type = 'pdf'
+                            and o.item_id = p_id and o.status = 'approved')
+               or exists (select 1 from public.orders o join public.lessons l on l.id = o.item_id
+                          where o.user_id = auth.uid() and o.item_type = 'bundle'
+                            and o.status = 'approved' and l.pdf_id = p_id))
       )
       else false
     end
   );
 $$;
 
--- إنشاء صف profile تلقائيًا عند تسجيل أي حساب جديد (الدور دائمًا student)
+-- 3) التسجيل التلقائي للطالب: يقبل أي صف ظاهر (مش الصفين بس)
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql security definer set search_path = public
 as $$
-declare v_grade text := nullif(new.raw_user_meta_data->>'grade', '');
+declare
+  v_grade  text := nullif(new.raw_user_meta_data->>'grade', '');
+  v_parent text := coalesce(trim(new.raw_user_meta_data->>'parent_phone'), '');
 begin
-  insert into public.profiles (id, full_name, phone, grade)
+  insert into public.profiles (id, full_name, phone, parent_phone, grade)
   values (
     new.id,
     coalesce(trim(new.raw_user_meta_data->>'full_name'), ''),
     coalesce(trim(new.raw_user_meta_data->>'phone'), ''),
-    case when v_grade in ('الصف الأول الثانوي','الصف الثاني الثانوي') then v_grade else null end
+    case when v_parent ~ '^01[0125][0-9]{8}$' then v_parent else '' end,
+    case when exists (select 1 from public.grades g where g.name = v_grade and g.is_active) then v_grade else null end
   )
   on conflict (id) do nothing;
   return new;
@@ -152,14 +174,22 @@ create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_user();
 
--- منع أي طالب من ترقية نفسه لأدمن (التغيير مسموح فقط من SQL Editor أو من أدمن)
+-- 3) الطالب مايقدرش يغيّر صفه وهو مشترك (وإلا هيفتح صف ما دفعش فيه)
 create or replace function public.protect_profile_role()
 returns trigger
 language plpgsql security definer set search_path = public
 as $$
 begin
-  if new.role is distinct from old.role and auth.uid() is not null and not public.is_admin() then
-    raise exception 'غير مسموح بتغيير الدور';
+  if auth.uid() is not null and not public.is_admin() then
+    if new.role is distinct from old.role then
+      raise exception 'غير مسموح بتغيير الدور';
+    end if;
+    if new.subscribed_until is distinct from old.subscribed_until then
+      raise exception 'غير مسموح بتغيير الاشتراك';
+    end if;
+    if new.grade is distinct from old.grade and old.grade is not null and old.subscribed_until > now() then
+      raise exception 'مينفعش تغيّر صفك والاشتراك شغال. تواصل مع الإدارة.';
+    end if;
   end if;
   return new;
 end;
@@ -170,25 +200,28 @@ create trigger protect_profile_role
   before update on public.profiles
   for each row execute function public.protect_profile_role();
 
--- عند إنشاء طلب: السيرفر هو من يحدد المبلغ والحالة (الطالب لا يتحكم فيهم)
+-- السيرفر يحدد السعر: bundle = سعر الباقة (item_id = رقم الحصة)
 create or replace function public.orders_before_insert()
 returns trigger
 language plpgsql security definer set search_path = public
 as $$
-declare v_price integer; v_free boolean; v_pub boolean;
+declare v_price integer; v_free boolean; v_pub boolean; v_allow boolean; v_pdf uuid; v_pdf_pub boolean;
 begin
   if new.item_type = 'lesson' then
-    select price_egp, is_free, is_published into v_price, v_free, v_pub from public.lessons where id = new.item_id;
+    select price_egp, is_free, is_published, allow_purchase into v_price, v_free, v_pub, v_allow from public.lessons where id = new.item_id;
+  elsif new.item_type = 'pdf' then
+    select price_egp, is_free, is_published, allow_purchase into v_price, v_free, v_pub, v_allow from public.pdf_files where id = new.item_id;
   else
-    select price_egp, is_free, is_published into v_price, v_free, v_pub from public.pdf_files where id = new.item_id;
+    select l.bundle_price_egp, l.is_free, l.is_published, l.allow_purchase, l.pdf_id into v_price, v_free, v_pub, v_allow, v_pdf
+      from public.lessons l where l.id = new.item_id;
+    if v_pdf is null or v_price is null then raise exception 'لا توجد باقة لهذه الحصة'; end if;
+    select is_published into v_pdf_pub from public.pdf_files where id = v_pdf;
+    if not coalesce(v_pdf_pub, false) then raise exception 'ملف الباقة غير متاح'; end if;
   end if;
 
-  if v_price is null or not v_pub then
-    raise exception 'العنصر غير متاح';
-  end if;
-  if v_free then
-    raise exception 'هذا العنصر مجاني ولا يحتاج دفع';
-  end if;
+  if v_price is null or not v_pub then raise exception 'العنصر غير متاح'; end if;
+  if v_free then raise exception 'هذا العنصر مجاني ولا يحتاج دفع'; end if;
+  if not v_allow and not public.is_admin() then raise exception 'هذا المحتوى متاح للمشتركين فقط'; end if;
 
   new.amount_egp := v_price;
   if not public.is_admin() then

@@ -6,6 +6,7 @@
 --   • دالة public.backup_users() لسكربت النسخة الاحتياطية بس (مفتاح السيرفر).
 -- شغّله بعد 01..09. آمن لإعادة التشغيل.
 -- =====================================================================
+set check_function_bodies = off;   -- الدوال هنا بآخر شكل ليها، وبعضها بيستخدم جداول من ملفات بعد كده
 
 -- 1) فحص صحة التسجيل: بيعمل مستخدم وهمي ويتراجع عنه دايمًا (مفيش حاجة بتتحفظ ولا إيميل بيتبعت)
 create or replace function private.signup_health()
@@ -79,17 +80,17 @@ end;
 $$;
 revoke all on function private.daily_report_data() from public, anon, authenticated;
 
--- 3) إرسال التقرير (عن طريق نفس سكربت الإيميل)
+-- التقرير اليومي بقى فيه قايمة تعدد الأجهزة
 create or replace function private.send_daily_report()
-returns jsonb
-language plpgsql security definer set search_path = public, private
-as $$
-declare v jsonb := private.daily_report_data();
+returns jsonb language plpgsql security definer set search_path = public, private as $$
+declare v jsonb;
 begin
+  v := private.daily_report_data();
+  begin v := v || jsonb_build_object('multi_device', private.multi_device_students());
+  exception when others then raise warning 'multi_device skipped: %', sqlerrm; end;
   perform private.notify('daily_report', jsonb_build_object('report', v));
   return v;
-end;
-$$;
+end; $$;
 revoke all on function private.send_daily_report() from public, anon, authenticated;
 
 -- 4) قايمة المستخدمين (الإيميلات) للنسخة الاحتياطية: لمفتاح السيرفر بس

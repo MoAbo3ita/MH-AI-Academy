@@ -1,7 +1,7 @@
 /* MH AI Academy — سلوكيات مشتركة لكل الصفحات التسويقية (خفيف عمدًا) */
 (function () {
   'use strict';
-  const $ = (s, r = document) => r.querySelector(s);
+  const { $ } = window.MH_DOM;
   const header = $('#siteHeader'), toggle = $('#navToggle'), links = $('#navLinks'), toTop = $('#backToTop');
   const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
