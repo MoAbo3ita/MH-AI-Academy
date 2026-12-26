@@ -14,8 +14,8 @@
       h('p', { text: `أتمّ/ت بنجاح جميع حصص ${c.grade} واجتاز/ت اختباراتها.` }),
       h('div', { class: 'meta' }, h('span', { text: 'التاريخ: ' + fmtDate(c.issued_at) }), h('span', { dir: 'ltr', text: 'Code: ' + c.code }))),
     verified ? h('p', { class: 'pf-msg ok', style: 'text-align:center', text: '✅ الشهادة دي سليمة ومسجّلة عندنا.' }) : h('div', { class: 'pf-actions no-print', style: 'justify-content:center' },
-      h('button', { class: 'pf-btn', type: 'button', onclick: () => print() }, '🖨 اطبع / احفظ PDF'),
-      h('button', { class: 'pf-btn ghost', type: 'button', onclick: () => M.copyText(`${location.origin}${location.pathname}?code=${c.code}`, 'تم نسخ رابط التحقق') }, '🔗 نسخ رابط التحقق')));
+      M.btn('🖨 اطبع / احفظ PDF', () => print(), ''),
+      M.btn('🔗 نسخ رابط التحقق', () => M.copyText(`${location.origin}${location.pathname}?code=${c.code}`, 'تم نسخ رابط التحقق'), 'ghost')));
 
   if (code) {   // التحقق: متاح لأي حد من غير تسجيل دخول
     const { data, error } = await sb.rpc('verify_certificate', { p_code: code });

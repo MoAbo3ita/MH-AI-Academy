@@ -16,7 +16,7 @@
 
   // الكركتر: روبوت صغير بألوان الموقع. الحالات: عادي / بيفكر (is-thinking) / فرحان (is-happy)
   const buddy = (id) => {
-    const w = h('span', { class: 'mh-buddy' }); w.setAttribute('aria-hidden', 'true');
+    const w = h('span', { class: 'mh-buddy', 'aria-hidden': 'true' });
     w.innerHTML = `<svg viewBox="0 0 64 64" width="100%" height="100%">
       <defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#00C2FF"/><stop offset="1" stop-color="#6D5DF6"/></linearGradient></defs>
       <line x1="32" y1="11" x2="32" y2="5" stroke="url(#${id})" stroke-width="2.5" stroke-linecap="round"/>
@@ -35,32 +35,23 @@
   };
   const mood = (m) => $$('.mh-buddy').forEach((b) => { b.classList.toggle('is-thinking', m === 'think'); b.classList.toggle('is-happy', m === 'happy'); });
 
-  const btn = h('button', { class: 'mh-chat-btn' }); btn.append(buddy('mhBuddyG1'));
-  btn.id = 'mhChatBtn'; btn.type = 'button'; btn.setAttribute('aria-label', 'اسأل مساعد MH'); btn.setAttribute('aria-expanded', 'false');
-  const box = h('section', { class: 'mh-chat' }); box.hidden = true; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'مساعد MH');
-  const head = h('header', { class: 'mh-chat-head' });
-  const title = h('strong', { class: 'mh-chat-title' }); title.append(buddy('mhBuddyG2'), document.createTextNode('مساعد MH'));
-  head.append(title, h('span', { class: 'mh-chat-note', text: 'بيرد من معلومات الموقع' }));
-  const close = h('button', { class: 'mh-chat-x', text: '✕' }); close.type = 'button'; close.setAttribute('aria-label', 'إغلاق');
-  head.append(close);
-  const log = h('div', { class: 'mh-chat-log' }); log.setAttribute('aria-live', 'polite');
-  const form = h('form', { class: 'mh-chat-form' });
-  const input = h('textarea'); input.rows = 1; input.maxLength = 600; input.placeholder = 'اكتب سؤالك… (مثلًا: الاشتراك بكام؟)'; input.setAttribute('aria-label', 'سؤالك');
-  const send = h('button', { class: 'mh-chat-send', text: 'إرسال' }); send.type = 'submit';
-  form.append(input, send);
-  box.append(head, log, form);
+  const btn = h('button', { class: 'mh-chat-btn', id: 'mhChatBtn', type: 'button', 'aria-label': 'اسأل مساعد MH', 'aria-expanded': 'false' }, buddy('mhBuddyG1'));
+  const close = h('button', { class: 'mh-chat-x', type: 'button', 'aria-label': 'إغلاق' }, '✕');
+  const log = h('div', { class: 'mh-chat-log', 'aria-live': 'polite' });
+  const input = h('textarea', { rows: '1', maxlength: '600', placeholder: 'اكتب سؤالك… (مثلًا: الاشتراك بكام؟)', 'aria-label': 'سؤالك' });
+  const send = h('button', { class: 'mh-chat-send', type: 'submit' }, 'إرسال');
+  const form = h('form', { class: 'mh-chat-form' }, input, send);
+  const box = h('section', { class: 'mh-chat', hidden: true, role: 'dialog', 'aria-label': 'مساعد MH' },
+    h('header', { class: 'mh-chat-head' }, h('strong', { class: 'mh-chat-title' }, buddy('mhBuddyG2'), 'مساعد MH'), h('span', { class: 'mh-chat-note', text: 'بيرد من معلومات الموقع' }), close), log, form);
   document.body.append(btn, box);
 
   // فقاعة ترحيب مرة واحدة في الجلسة
   let hello = null;
+  const hide = () => { if (hello) { hello.remove(); hello = null; sessionStorage.setItem(KEY + '_hi', '1'); } };
   if (!sessionStorage.getItem(KEY + '_hi') && !msgs.length) {
-    hello = h('div', { class: 'mh-chat-hello' });
-    const hx = h('button', { class: 'mh-chat-hello-x', text: '✕' }); hx.type = 'button'; hx.setAttribute('aria-label', 'إخفاء');
-    hello.append(h('span', { text: 'محتاج مساعدة؟ اسألني 👋' }), hx);
-    hello.hidden = true; document.body.append(hello);
-    const hide = () => { if (hello) { hello.remove(); hello = null; sessionStorage.setItem(KEY + '_hi', '1'); } };
-    hx.addEventListener('click', hide);
-    hello.firstChild.addEventListener('click', () => { hide(); toggle(true); });
+    hello = h('div', { class: 'mh-chat-hello', hidden: true }, h('span', { onclick: () => toggle(true) }, 'محتاج مساعدة؟ اسألني 👋'),
+      h('button', { class: 'mh-chat-hello-x', type: 'button', 'aria-label': 'إخفاء', onclick: hide }, '✕'));
+    document.body.append(hello);
     setTimeout(() => {
       if (!hello || !box.hidden) return;
       hello.hidden = false;
@@ -81,8 +72,7 @@
   };
   const toggle = (open) => {
     box.hidden = !open; btn.setAttribute('aria-expanded', String(open));
-    if (open && hello) { hello.remove(); hello = null; sessionStorage.setItem(KEY + '_hi', '1'); }
-    if (open) { if (!log.childElementCount) render(); input.focus(); } else btn.focus();
+    if (open) { hide(); if (!log.childElementCount) render(); input.focus(); } else btn.focus();
   };
   btn.addEventListener('click', () => toggle(box.hidden));
   close.addEventListener('click', () => toggle(false));

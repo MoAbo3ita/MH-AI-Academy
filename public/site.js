@@ -1,7 +1,7 @@
 /* MH AI Academy — سلوكيات مشتركة لكل الصفحات التسويقية (خفيف عمدًا) */
 (function () {
   'use strict';
-  const { $ } = window.MH_DOM;
+  const { $, $$ } = window.MH_DOM;
   const header = $('#siteHeader'), toggle = $('#navToggle'), links = $('#navLinks'), toTop = $('#backToTop');
   const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -34,7 +34,7 @@
   }
 
   // ظهور العناصر عند التمرير (مرة واحدة)
-  const items = Array.from(document.querySelectorAll('.reveal'));
+  const items = $$('.reveal');
   if (reduced || !('IntersectionObserver' in window)) { items.forEach((el) => el.classList.add('visible')); return; }
   const io = new IntersectionObserver((entries, obs) => {
     entries.forEach((en) => { if (en.isIntersecting) { en.target.classList.add('visible'); obs.unobserve(en.target); } });

@@ -33,19 +33,22 @@
   }
 
   /* ---------- 2) التسجيل العادي ---------- */
+  const ACCOUNT = {   // حالة حساب الطالب بعد التسجيل: [الزرار، الصفحة، الرسالة]
+    in: ['ادخل على الحصص', 'lessons.html', '✅ اتعملك حساب على المنصة، وتقدر تدخل بالإيميل وكلمة المرور دول في أي وقت.'],
+    confirm: ['تسجيل الدخول', 'login.html', '📧 اتعملك حساب على المنصة. افتح الإيميل وأكّد حسابك، وبعدها سجّل دخول بالإيميل وكلمة المرور.'],
+    exists: ['تسجيل الدخول', 'login.html', 'الإيميل ده عنده حساب على المنصة من قبل. سجّل دخول بيه.']
+  };
   function renderSuccess(grade, already, acct) {
-    const link = groupLink(grade);
+    const link = groupLink(grade), [label, href, note] = ACCOUNT[acct];
     view(card(
       h('div', { class: 'reg-ok', 'aria-hidden': 'true' }, '✓'),
       h('h2', { class: 'reg-title', text: already ? 'أنت مسجّل بالفعل' : 'تم تسجيل بياناتك بنجاح' }),
       h('p', { class: 'reg-lead', text: already ? 'بياناتك عندنا من قبل. يمكنك الانضمام إلى جروب الواتساب الخاص بصفك.' : 'شكرًا لتسجيلك في MH AI Academy. انضم الآن إلى جروب الواتساب الخاص بصفك لتصلك مواعيد الحصص والواجبات.' }),
       h('div', { class: 'pf-actions', style: 'justify-content:center' },
         link ? h('a', { class: 'btn btn-whatsapp btn-glow', href: link, target: '_blank', rel: 'noopener noreferrer' }, h('img', { src: 'assets/icons/whatsapp.svg', alt: '', width: '20', height: '20' }), 'انضم لجروب ' + grade) : waBtn('تواصل معنا'),
-        acct === 'in' ? h('a', { class: 'pf-btn', href: 'lessons.html' }, 'ادخل على الحصص') : acct ? h('a', { class: 'pf-btn', href: 'login.html' }, 'تسجيل الدخول') : null,
+        h('a', { class: 'pf-btn', href }, label),
         h('a', { class: 'pf-btn ghost', href: 'index.html' }, 'الرئيسية')),
-      acct === 'confirm' ? h('p', { class: 'reg-lead', text: '📧 اتعملك حساب على المنصة. افتح الإيميل وأكّد حسابك، وبعدها سجّل دخول بالإيميل وكلمة المرور.' })
-        : acct === 'exists' ? h('p', { class: 'reg-lead', text: 'الإيميل ده عنده حساب على المنصة من قبل. سجّل دخول بيه.' })
-        : acct === 'in' ? h('p', { class: 'reg-lead', text: '✅ اتعملك حساب على المنصة، وتقدر تدخل بالإيميل وكلمة المرور دول في أي وقت.' }) : null));
+      h('p', { class: 'reg-lead', text: note })));
   }
 
   function renderRegistration() {
@@ -146,7 +149,7 @@
     try { await load(); }
     catch (e) {
       return view(card(h('p', { class: 'reg-lead', text: 'تعذّر تحميل صفحة التسجيل. تأكد من اتصالك بالإنترنت وحاول مرة أخرى.' }),
-        h('div', { class: 'pf-actions', style: 'justify-content:center' }, h('button', { class: 'pf-btn', type: 'button', onclick: init }, 'إعادة المحاولة'), waBtn('تواصل معنا'))));
+        h('div', { class: 'pf-actions', style: 'justify-content:center' }, M.btn('إعادة المحاولة', init, ''), waBtn('تواصل معنا'))));
     }
     const mode = S.registration_mode || 'registration';
     if (mode === 'subscription') return renderSubscription();

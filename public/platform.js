@@ -89,6 +89,11 @@
     return { close, box };
   }
 
+  /* ---------- عناصر جاهزة ---------- */
+  const btn = (label, onclick, kind = 'ghost sm') => h('button', { class: ('pf-btn ' + kind).trim(), type: 'button', onclick }, label);
+  const badge = (text, kind = 'info') => h('span', { class: 'pf-badge ' + kind }, text);
+  const kv = (a, b) => h('div', { class: 'pf-kv' }, h('span', {}, a), b && b.nodeType ? b : h('span', {}, String(b)));
+
   /* ---------- النماذج والملفات ---------- */
   const say = (el, text, type) => { el.textContent = text || ''; el.className = 'pf-msg' + (type ? ' ' + type : ''); };
   const field = (label, input, hint) => h('div', { class: 'pf-field' }, h('label', { text: label }), input, hint ? h('small', { text: hint }) : null);
@@ -186,8 +191,7 @@
         profile && profile.role === 'admin' ? link('admin.html', 'لوحة التحكم', 'admin') : null),
       h('div', { class: 'pf-user' },
         h('span', { class: 'pf-name', text: (profile && profile.full_name) || '' }),
-        h('button', { class: 'pf-btn ghost sm', type: 'button', onclick: passwordModal }, 'كلمة المرور'),
-        h('button', { class: 'pf-btn ghost sm', type: 'button', onclick: async () => { await sb.auth.signOut(); location.replace('login.html'); } }, 'خروج')))));
+        btn('كلمة المرور', passwordModal), btn('خروج', async () => { await sb.auth.signOut(); location.replace('login.html'); })))));
   }
 
   // معرّف ثابت للجهاز ده (لتنبيه الأدمن لو الحساب اتفتح من أجهزة كتير — مفيش منع)
@@ -200,6 +204,6 @@
   }
 
   window.MH = { sb, CFG, $, $$, h, toast, openModal, friendlyError, getUser, getProfile, requireUser, touchDevice, loadSettings, renderHeader,
-    say, field, must, digitsOnly, phoneInput, gradeOptions, makeForm, checkFile, upload, uploadOwn, openLater, openFile, copyText, planPrice, methodName, isSubscribed, checkPassword, checkSignup, signUp,
+    btn, badge, kv, say, field, must, digitsOnly, phoneInput, gradeOptions, makeForm, checkFile, upload, uploadOwn, openLater, openFile, copyText, planPrice, methodName, isSubscribed, checkPassword, checkSignup, signUp,
     GRADES, GRADE_INFO, loadGrades, PHONE_RE, cleanEmail, uuid, fmtDate, gradeLabel, LETTERS: ['أ', 'ب', 'ج', 'د', 'هـ', 'و'] };
 })();

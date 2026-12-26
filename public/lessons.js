@@ -1,7 +1,7 @@
 (async function () {
   'use strict';
   const M = window.MH; if (!M) return;
-  const { sb, h, $, $$, toast, openModal, friendlyError, requireUser, renderHeader, loadSettings, buildPlayer, paymentForm, field, makeForm, openFile, methodName, LETTERS, GRADES, fmtDate, gradeLabel } = M;
+  const { sb, h, $, $$, btn, badge, kv, toast, openModal, friendlyError, requireUser, renderHeader, loadSettings, buildPlayer, paymentForm, field, makeForm, openFile, methodName, LETTERS, GRADES, fmtDate, gradeLabel } = M;
 
   // نبدأ تحميل الحصص/الملفات/الطلبات فورًا بالتوازي مع البروفايل (بدل ما نستنى البروفايل الأول)
   const fetchAll = (uid) => Promise.all([
@@ -46,45 +46,43 @@
   // باقة (حصة + ملف): الحصة مربوطة بملف منشور غير مجاني وليها سعر باقة
   const bundleFile = (l) => (l.pdf_id && l.bundle_price_egp != null && !l.is_free && l.allow_purchase !== false) ? pdfs.find((p) => p.id === l.pdf_id && !p.is_free) || null : null;
   const pendingFor = (l) => orders.some((o) => o.status === 'pending' && o.item_id === l.id && (o.item_type === 'lesson' || o.item_type === 'bundle'));
-  const latestOrder = (type, id) => orders.find((o) => o.item_type === type && o.item_id === id); // الأحدث أولًا
+  const latestOrder = (type, id) => orders.find((o) => o.item_id === id && (o.item_type === type || (type === 'lesson' && o.item_type === 'bundle')));   // الأحدث أولًا، والباقة تبع الحصة
   const gradeOk = (it) => !gradeFilter || it.grade === 'all' || it.grade === gradeFilter;
 
   /* ---------- البطاقات ---------- */
   const canBuy = (item) => item.allow_purchase !== false;   // الشراء الفردي مسموح (الافتراضي)
-  function badge(type, item) {
-    if (item.is_free) return h('span', { class: 'pf-badge free' }, 'مجاني');
-    if (hasAccess(type, item)) return h('span', { class: 'pf-badge ok' }, 'مفعّل ✓');
-    return [item.for_subscribers ? h('span', { class: 'pf-badge lock' }, '⭐ للمشتركين') : null, canBuy(item) ? h('span', { class: 'pf-badge lock' }, `🔒 ${item.price_egp} ج`) : null];
+  function accessBadge(type, item) {
+    if (item.is_free) return badge('مجاني', 'free');
+    if (hasAccess(type, item)) return badge('مفعّل ✓', 'ok');
+    return [item.for_subscribers ? badge('⭐ للمشتركين', 'lock') : null, canBuy(item) ? badge(`🔒 ${item.price_egp} ج`, 'lock') : null];
+  }
+  const disabledBtn = (label) => h('button', { class: 'pf-btn ghost', type: 'button', disabled: true }, label);
+  function buyButtons(type, item) {
+    if (!canBuy(item)) return null;
+    const file = type === 'lesson' ? bundleFile(item) : null;
+    if (file && !hasAccess('pdf', file) && !pendingFor(item)) return btn(`اشترِ (من ${Math.min(item.price_egp, file.price_egp, item.bundle_price_egp)} ج)`, () => openChoice(item, file), '');   // حصة / ملف / الاتنين
+    const last = latestOrder(type, item.id);
+    if (last && last.status === 'pending') return disabledBtn('⏳ طلبك قيد المراجعة');
+    const rejected = last && last.status === 'rejected';
+    return [rejected ? h('p', { class: 'pf-badge rejected', style: 'width:100%' }, 'تم رفض طلبك السابق' + (last.admin_note ? ': ' + last.admin_note : '')) : null,
+      btn(rejected ? 'أعد المحاولة' : `اشترِ بـ ${item.price_egp} ج`, () => openPurchase(type, item), '')];
+  }
+  function subscribeButton(item) {
+    if (!item.for_subscribers) return null;
+    if (isSubscribed()) return canBuy(item) ? null : disabledBtn('لمشتركين ' + gradeLabel(item.grade));   // مشترك في صف تاني
+    if (settings.registration_mode === 'subscription') return h('a', { class: canBuy(item) ? 'pf-btn ghost' : 'pf-btn', href: 'register.html' }, canBuy(item) ? 'أو اشترك وافتح محتوى صفّك' : '⭐ اشترك للمشاهدة');
+    return canBuy(item) ? null : disabledBtn('متاح للمشتركين فقط');
   }
   function actions(type, item) {
-    const open = type === 'lesson' ? () => openLesson(item) : () => openFile('pdfs', item.file_path);
-    const openLabel = type === 'lesson' ? '▶ شاهد الحصة' : '⬇ فتح الملف';
-    const lf = type === 'lesson' && item.pdf_id ? pdfs.find((p) => p.id === item.pdf_id && p.lesson_only) : null;   // ملف الحصة (لو اشتراه لوحده يفتحه من هنا)
-    const fileBtn = lf && hasAccess('pdf', lf) ? h('button', { class: 'pf-btn ghost', type: 'button', onclick: () => openFile('pdfs', lf.file_path) }, '⬇ ملف الحصة') : null;
-    if (hasAccess(type, item)) return fileBtn ? [h('button', { class: 'pf-btn', type: 'button', onclick: open }, openLabel), fileBtn] : h('button', { class: 'pf-btn', type: 'button', onclick: open }, openLabel);
-    const out = []; if (fileBtn) out.push(fileBtn);
-    const bf = type === 'lesson' ? bundleFile(item) : null;
-    if (bf && canBuy(item) && !hasAccess('pdf', bf) && !pendingFor(item)) {   // اختيار: حصة / ملف / الاتنين
-      out.push(h('button', { class: 'pf-btn', type: 'button', onclick: () => openChoice(item, bf) }, `اشترِ (من ${Math.min(item.price_egp, bf.price_egp, item.bundle_price_egp)} ج)`));
-    } else if (canBuy(item)) {                            // شراء فردي
-      const last = type === 'lesson' ? (orders.find((o) => (o.item_type === 'lesson' || o.item_type === 'bundle') && o.item_id === item.id)) : latestOrder(type, item.id);
-      if (last && last.status === 'pending') out.push(h('button', { class: 'pf-btn ghost', type: 'button', disabled: true }, '⏳ طلبك قيد المراجعة'));
-      else {
-        if (last && last.status === 'rejected') out.push(h('p', { class: 'pf-badge rejected', style: 'width:100%' }, 'تم رفض طلبك السابق' + (last.admin_note ? ': ' + last.admin_note : '')));
-        out.push(h('button', { class: 'pf-btn', type: 'button', onclick: () => openPurchase(type, item) }, last && last.status === 'rejected' ? 'أعد المحاولة' : `اشترِ بـ ${item.price_egp} ج`));
-      }
-    }
-    if (item.for_subscribers) {                           // أو الاشتراك
-      if (isSubscribed()) { if (!canBuy(item)) out.push(h('button', { class: 'pf-btn ghost', type: 'button', disabled: true }, 'لمشتركين ' + gradeLabel(item.grade))); }   // مشترك في صف تاني
-      else if (settings.registration_mode === 'subscription') out.push(h('a', { class: canBuy(item) ? 'pf-btn ghost' : 'pf-btn', href: 'register.html' }, canBuy(item) ? 'أو اشترك وافتح محتوى صفّك' : '⭐ اشترك للمشاهدة'));
-      else if (!canBuy(item)) out.push(h('button', { class: 'pf-btn ghost', type: 'button', disabled: true }, 'متاح للمشتركين فقط'));
-    }
-    return out;
+    const own = type === 'lesson' && item.pdf_id ? pdfs.find((p) => p.id === item.pdf_id && p.lesson_only) : null;   // ملف الحصة (لو اشتراه لوحده يفتحه من هنا)
+    const fileBtn = own && hasAccess('pdf', own) ? btn('⬇ ملف الحصة', () => openFile('pdfs', own.file_path), 'ghost') : null;
+    if (!hasAccess(type, item)) return [fileBtn, buyButtons(type, item), subscribeButton(item)];
+    return [type === 'lesson' ? btn('▶ شاهد الحصة', () => openLesson(item), '') : btn('⬇ فتح الملف', () => openFile('pdfs', item.file_path), ''), fileBtn];
   }
   function card(type, item) {
     return h('article', { class: 'pf-card glass-card' },
-      h('div', { class: 'pf-meta' }, badge(type, item), h('span', { class: 'pf-badge info' }, gradeLabel(item.grade)),
-        item.duration_minutes ? h('span', { class: 'pf-badge off' }, `${item.duration_minutes} دقيقة`) : null),
+      h('div', { class: 'pf-meta' }, accessBadge(type, item), badge(gradeLabel(item.grade)),
+        item.duration_minutes ? badge(`${item.duration_minutes} دقيقة`, 'off') : null),
       h('h3', { text: item.title }),
       item.description ? h('p', { text: item.description }) : null,
       h('div', { class: 'pf-actions' }, actions(type, item)));
@@ -117,15 +115,17 @@
   }
   function renderOrders() {
     if (!orders.length) return content.replaceChildren(h('p', { class: 'pf-empty', text: 'لسه ما عملتش أي طلب دفع.' }));
+    const find = (list, id, name) => (list.find((x) => x.id === id) || { title: name });
     const title = (o) => {
-      if (o.item_type === 'bundle') { const l = allLessons.find((x) => x.id === o.item_id); const f = l && pdfs.find((p) => p.id === l.pdf_id); return l ? '📦 ' + l.title + (f ? ' + ' + f.title : ' + ملف') : 'باقة'; }
-      const src = o.item_type === 'lesson' ? lessons : pdfs; const it = src.find((x) => x.id === o.item_id); return it ? it.title : (o.item_type === 'lesson' ? 'حصة' : 'ملف'); };
+      if (o.item_type === 'pdf') return find(pdfs, o.item_id, 'ملف').title;
+      if (o.item_type === 'lesson') return find(lessons, o.item_id, 'حصة').title;
+      const l = allLessons.find((x) => x.id === o.item_id); return l ? `📦 ${l.title} + ${find(pdfs, l.pdf_id, 'ملف').title}` : 'باقة';
+    };
     const label = { pending: 'قيد المراجعة ⏳', approved: 'تم القبول ✓', rejected: 'مرفوض' };
     content.replaceChildren(h('div', { class: 'pf-grid' }, orders.map((o) => h('article', { class: 'pf-card glass-card' },
-      h('div', { class: 'pf-meta' }, h('span', { class: 'pf-badge ' + o.status }, label[o.status] || o.status), h('span', { class: 'pf-badge off' }, methodName(o.method))),
+      h('div', { class: 'pf-meta' }, badge(label[o.status], o.status), badge(methodName(o.method), 'off')),
       h('h3', { text: title(o) }),
-      h('div', { class: 'pf-kv' }, h('span', {}, 'المبلغ'), h('span', {}, `${o.amount_egp} ج`)),
-      h('div', { class: 'pf-kv' }, h('span', {}, 'التاريخ'), h('span', {}, fmtDate(o.created_at))),
+      kv('المبلغ', `${o.amount_egp} ج`), kv('التاريخ', fmtDate(o.created_at)),
       o.admin_note ? h('p', { text: 'ملاحظة الإدارة: ' + o.admin_note }) : null))));
   }
 
@@ -142,19 +142,31 @@
   }
 
   /* ---------- اختبار الحصة (اختياري — التصحيح على السيرفر) ---------- */
+  const questionField = (q, i) => h('fieldset', { style: 'border:0;padding:0;margin:0 0 1.2rem', 'data-q': q.id, 'data-kind': q.kind || 'mcq' },
+    h('legend', { style: 'font-weight:800;margin-bottom:.5rem', text: `${i + 1}. ${q.question}` }),
+    q.code ? h('pre', { class: 'pf-code', text: q.code }) : null,
+    q.kind === 'written'
+      ? h('textarea', { class: 'form-input', rows: '2', maxlength: '500', dir: q.qtype === 'code_output_written' ? 'ltr' : 'auto', placeholder: q.qtype === 'code_output_written' ? 'اكتب الناتج بالظبط' : 'اكتب إجابتك' })
+      : h('div', { class: 'pf-pay', style: 'flex-direction:column;align-items:stretch' }, q.options.map((o, k) => h('label', {}, h('input', { type: 'radio', name: 'q' + i, value: String(k) }), ` ${LETTERS[k]}) ${o}`))));
+  function showResults(form, results) {
+    results.forEach((r) => {   // الصح أخضر، واختيارك الغلط أحمر، وتحت كل سؤال الإجابة والشرح
+      const fs = form.querySelector(`fieldset[data-q="${r.id}"]`); if (!fs) return;
+      $$('label', fs).forEach((l, k) => { l.style.borderColor = k === r.correct ? 'rgba(74,222,128,.8)' : k === r.chosen ? 'rgba(248,113,113,.8)' : ''; });
+      $$('input, textarea', fs).forEach((x) => { x.disabled = true; });
+      const head = !r.graded ? '📝 قارن إجابتك بالإجابة النموذجية' : r.ok ? '✅ إجابة صح' : '❌ إجابة غلط';
+      fs.append(h('div', { class: 'pf-explain ' + (!r.graded ? '' : r.ok ? 'ok' : 'bad') }, h('strong', { text: head }),
+        r.kind === 'written' ? h('div', { dir: 'auto', text: 'الإجابة النموذجية: ' + r.answer_text }) : null,
+        r.explanation ? h('div', { text: '💡 ' + r.explanation }) : null));
+    });
+  }
   async function quizBox(lesson) {
     const [{ data: qs }, { data: prev }] = await Promise.all([sb.rpc('lesson_quiz', { p_lesson: lesson.id }),
       sb.from('quiz_attempts').select('score,total').eq('lesson_id', lesson.id).eq('user_id', user.id).order('created_at', { ascending: false }).limit(1)]);
     if (!qs || !qs.length) return null;
     const box = h('section', { class: 'glass-card', style: 'padding:1.2rem;margin-top:1.2rem' });
-    const form = h('form', { novalidate: true }, qs.map((q, i) => h('fieldset', { style: 'border:0;padding:0;margin:0 0 1.2rem', 'data-q': q.id, 'data-kind': q.kind || 'mcq' },
-      h('legend', { style: 'font-weight:800;margin-bottom:.5rem', text: `${i + 1}. ${q.question}` }),
-      q.code ? h('pre', { class: 'pf-code', text: q.code }) : null,
-      q.kind === 'written'
-        ? h('textarea', { class: 'form-input', rows: '2', maxlength: '500', dir: q.qtype === 'code_output_written' ? 'ltr' : 'auto', placeholder: q.qtype === 'code_output_written' ? 'اكتب الناتج بالظبط' : 'اكتب إجابتك' })
-        : h('div', { class: 'pf-pay', style: 'flex-direction:column;align-items:stretch' }, q.options.map((o, k) => h('label', {}, h('input', { type: 'radio', name: 'q' + i, value: String(k) }), ` ${LETTERS[k]}) ${o}`))))));
-    const msg = h('p', { class: 'pf-msg', role: 'alert' }), btn = h('button', { class: 'pf-btn', type: 'submit' }, 'سلّم الإجابات');
-    form.append(btn, msg);
+    const form = h('form', { novalidate: true }, qs.map(questionField));
+    const msg = h('p', { class: 'pf-msg', role: 'alert' }), submit = h('button', { class: 'pf-btn', type: 'submit' }, 'سلّم الإجابات');
+    form.append(submit, msg);
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       const answers = {};
@@ -163,22 +175,13 @@
         else { const c = $('input:checked', fs); if (c) answers[fs.dataset.q] = parseInt(c.value, 10); }
       });
       if (Object.keys(answers).length < qs.length && !confirm('في أسئلة لسه ما جاوبتش عليها. تسلّم كده؟')) return;
-      btn.disabled = true;
+      submit.disabled = true;
       const { data, error } = await sb.rpc('submit_quiz', { p_lesson: lesson.id, p_answers: answers });
-      if (error) { btn.disabled = false; msg.className = 'pf-msg err'; msg.textContent = friendlyError(error); return; }
-      data.results.forEach((r) => {   // الصح أخضر، واختيارك الغلط أحمر، وتحت كل سؤال الإجابة والشرح
-        const fs = form.querySelector(`fieldset[data-q="${r.id}"]`); if (!fs) return;
-        $$('label', fs).forEach((l, k) => { l.style.borderColor = k === r.correct ? 'rgba(74,222,128,.8)' : k === r.chosen ? 'rgba(248,113,113,.8)' : ''; });
-        $$('input, textarea', fs).forEach((x) => { x.disabled = true; });
-        const head = !r.graded ? '📝 قارن إجابتك بالإجابة النموذجية' : r.ok ? '✅ إجابة صح' : '❌ إجابة غلط';
-        fs.append(h('div', { class: 'pf-explain ' + (!r.graded ? '' : r.ok ? 'ok' : 'bad') }, h('strong', { text: head }),
-          r.kind === 'written' ? h('div', { dir: 'auto', text: 'الإجابة النموذجية: ' + r.answer_text }) : null,
-          r.explanation ? h('div', { text: '💡 ' + r.explanation }) : null));
-      });
+      if (error) { submit.disabled = false; return M.say(msg, friendlyError(error), 'err'); }
+      showResults(form, data.results);
       const pass = data.total ? data.score * 2 >= data.total : true;
-      msg.className = 'pf-msg ' + (pass ? 'ok' : 'err');
-      msg.textContent = data.total ? `نتيجتك: ${data.score} من ${data.total}` + (pass ? ' 👏' : ' — راجع الشرح تحت كل سؤال وجرّب تاني') : 'قارن إجاباتك بالإجابات النموذجية تحت كل سؤال 👇';
-      btn.textContent = 'حل تاني'; btn.disabled = false; btn.type = 'button'; btn.onclick = () => quizBox(lesson).then((b) => b && box.replaceWith(b));
+      M.say(msg, data.total ? `نتيجتك: ${data.score} من ${data.total}` + (pass ? ' 👏' : ' — راجع الشرح تحت كل سؤال وجرّب تاني') : 'قارن إجاباتك بالإجابات النموذجية تحت كل سؤال 👇', pass ? 'ok' : 'err');
+      submit.textContent = 'حل تاني'; submit.disabled = false; submit.type = 'button'; submit.onclick = () => quizBox(lesson).then((b) => b && box.replaceWith(b));
     });
     box.append(h('h3', { style: 'margin-bottom:.4rem;font-weight:900', text: '📝 اختبار الحصة' }),
       h('p', { class: 'pf-sub', text: prev && prev[0] ? `آخر نتيجة ليك: ${prev[0].score} من ${prev[0].total}` : 'اختبار قصير اختياري. النتيجة بتظهر فورًا.' }), form);
@@ -224,10 +227,7 @@
     const list = h('div', { class: 'pf-pay', style: 'flex-direction:column;align-items:stretch' }, opts.map((o) => h('label', { style: o.off ? 'opacity:.5' : '' },
       h('input', { type: 'radio', name: 'choice', value: o.v, disabled: o.off, checked: o.v === pick, onchange: () => { pick = o.v; } }),
       ' ' + o.t, h('span', { class: 'pf-num', text: `${o.p} ج` }), o.note ? h('span', { class: 'pf-badge ok', text: o.note }) : null)));
-    const go = h('button', { class: 'pf-btn', type: 'button', style: 'width:100%', onclick: () => {
-      if (!pick) return; m.close();
-      if (pick === 'lesson') openPurchase('lesson', lesson); else if (pick === 'pdf') openPurchase('pdf', pdf); else openPurchase('bundle', lesson);
-    } }, 'متابعة للدفع');
+    const go = h('button', { class: 'pf-btn', type: 'button', style: 'width:100%', onclick: () => { if (!pick) return; m.close(); openPurchase(pick, pick === 'pdf' ? pdf : lesson); } }, 'متابعة للدفع');
     const m = openModal({ title: 'اختر اللي تشتريه', body: h('div', {}, h('p', { class: 'pf-sub', text: lesson.title }), list, go) });
   }
 

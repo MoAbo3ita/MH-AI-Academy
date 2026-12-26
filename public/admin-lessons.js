@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const A = window.MH_ADMIN; if (!A) return;
-  const { sb, must, uuid, checkFile, upload, gradeLabel, normalizeVideo, detectProvider, toast, h } = window.MH;
+  const { sb, must, uuid, checkFile, upload, gradeLabel, VIDEO_SOURCES, normalizeVideo, detectProvider, toast, h } = window.MH;
   const { btn, badge, card, row, inp, num, area, select, checkbox, checkRow, field, formModal, number } = A;
 
   const PDF = ['application/pdf'];
@@ -82,7 +82,6 @@
   }
 
   /* ---------- نموذج الحصة ---------- */
-  const PROVIDERS = [['youtube', 'يوتيوب (غير مدرج)'], ['drive', 'Google Drive (لازم الملف يكون متاح لأي حد معاه الرابط)'], ['vimeo', 'Vimeo'], ['bunny', 'Bunny Stream'], ['url', 'رابط ملف فيديو مباشر (mp4)']];
   const NO_FILE = '__none';
   function readVideo(provider, raw) {
     const ref = normalizeVideo(provider, raw);
@@ -111,7 +110,7 @@
   function lessonForm(it) {
     const f = basicFields(it), own = ownFile(it);
     f.dur = inp({ type: 'number', min: '0', value: (it && it.duration_minutes) || '' });
-    f.prov = select(PROVIDERS);
+    f.prov = select(VIDEO_SOURCES);
     f.video = inp({ dir: 'ltr', placeholder: 'الصق رابط الفيديو هنا' });
     f.video.addEventListener('input', () => { const d = detectProvider(f.video.value); if (d) f.prov.value = d; });
     if (it) sb.from('lesson_media').select('*').eq('lesson_id', it.id).maybeSingle().then(({ data }) => { if (data) f.prov.value = data.provider; });

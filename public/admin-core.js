@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const M = window.MH; if (!M) return;
-  const { sb, h, $, $$, toast, openModal, friendlyError, field } = M;
+  const { sb, h, $, $$, toast, openModal, friendlyError, field, btn, badge, kv } = M;
 
   const A = window.MH_ADMIN = { settings: {}, lessons: [], pdfs: [], plans: [], grades: [], tab: 'orders', tabs: {} };
 
@@ -10,9 +10,10 @@
   const fail = (e) => { toast(friendlyError(e), 'err'); };
   A.loadCatalog = async () => {
     const list = (table, newestFirst) => sb.from(table).select('*').order('sort_order', { ascending: true }).order('created_at', { ascending: !newestFirst });
-    const [lessons, pdfs, settings, plans, grades] = await Promise.all([list('lessons', true), list('pdf_files', true), M.loadSettings().catch((e) => { fail(e); return {}; }), list('plans'), list('grades')]);
-    const err = lessons.error || pdfs.error || plans.error || grades.error; if (err) fail(err);
-    Object.assign(A, { lessons: lessons.data || [], pdfs: pdfs.data || [], settings, plans: plans.data || [], grades: grades.data || [] });
+    const settings = M.loadSettings().then((data) => ({ data }), (error) => ({ error }));
+    const results = await Promise.all([list('lessons', true), list('pdf_files', true), settings, list('plans'), list('grades')]);
+    const failed = results.find((r) => r.error); if (failed) return fail(failed.error);   // نفضل على آخر بيانات سليمة: قايمة ناقصة ممكن تفك ملف من حصته
+    [A.lessons, A.pdfs, A.settings, A.plans, A.grades] = results.map((r) => r.data);
   };
   A.gradeNames = () => (A.grades.length ? A.grades.map((g) => g.name) : M.GRADES);
   A.number = (v, d) => { const n = parseInt(v, 10); return Number.isFinite(n) && n >= 0 ? n : d; };
@@ -35,8 +36,6 @@
   A.confirmRun = (question, query, after) => { if (confirm(question)) A.run(query(), 'تم الحذف', after); };
 
   /* ---------- عناصر ---------- */
-  const btn = (label, onclick, kind = 'ghost sm') => h('button', { class: ('pf-btn ' + kind).trim(), type: 'button', onclick }, label);
-  const badge = (text, kind = 'info') => h('span', { class: 'pf-badge ' + kind }, text);
   const row = (...kids) => h('div', { class: 'pf-row' }, kids);
   const inp = (attrs) => h('input', { class: 'form-input', type: 'text', ...attrs });
   const num = (attrs) => inp({ type: 'number', step: '1', ...attrs });
@@ -44,7 +43,6 @@
   const select = (options, value) => { const s = h('select', { class: 'form-input' }, options.filter(Boolean).map(([v, l]) => h('option', { value: v }, l))); if (value != null) s.value = value; return s; };
   const checkbox = (checked) => { const c = h('input', { type: 'checkbox' }); c.checked = checked; return c; };
   const checkRow = (box, label) => [h('label', { class: 'pf-check' }, box, label), h('br')];
-  const kv = (a, b) => h('div', { class: 'pf-kv' }, h('span', {}, a), b && b.nodeType ? b : h('span', {}, String(b)));
   const card = (badges, title, body, actions, cls = '') => h('article', { class: ('pf-card glass-card ' + cls).trim() },
     h('div', { class: 'pf-meta' }, badges), title && title.nodeType ? title : h('h3', { text: title }), body, h('div', { class: 'pf-actions' }, actions));
   const section = (title, ...kids) => h('section', { class: 'glass-card', style: 'padding:1.2rem;margin-top:1rem' }, h('h3', { style: 'font-weight:900;margin-bottom:.6rem', text: title }), kids);
