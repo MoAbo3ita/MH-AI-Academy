@@ -167,3 +167,5 @@ textarea.form-input { min-height: 90px; resize: vertical; }
 .pf-code { direction: ltr; text-align: left; background: var(--color-primary); border: 1px solid var(--glass-border); border-radius: var(--radius-sm); padding: .7rem .9rem; margin: .5rem 0; overflow-x: auto; font: 600 .9rem/1.6 ui-monospace, Consolas, monospace; color: #c7e7ff; white-space: pre; }
 .pf-explain { margin-top: .5rem; padding: .6rem .8rem; border-radius: var(--radius-sm); background: rgba(96,165,250,.08); border: 1px solid rgba(96,165,250,.25); font-size: var(--fs-md); }
 .pf-explain.ok { border-color: rgba(74,222,128,.45); } .pf-explain.bad { border-color: rgba(248,113,113,.45); }
+/* مكان محجوز لحد ما النموذج يتحمّل، عشان الفوتر ماينطّش */
+#registerRoot:has(> .pf-loading) { min-height: 100vh; }
