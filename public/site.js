@@ -33,6 +33,14 @@
     window.addEventListener('resize', () => { if (window.innerWidth > 860) close(); });
   }
 
+  // أول ما الزائر يلمس لينك داخلي أو يقف عليه، نبدأ نحمّل صفحته قبل ما الضغطة تكمل
+  const fetched = new Set();
+  const prefetch = (e) => {
+    const a = e.target.closest && e.target.closest('a[href]'); if (!a || a.origin !== location.origin || a.pathname === location.pathname || fetched.has(a.pathname)) return;
+    fetched.add(a.pathname); document.head.append(Object.assign(document.createElement('link'), { rel: 'prefetch', href: a.href }));
+  };
+  document.addEventListener('mouseover', prefetch, { passive: true }); document.addEventListener('touchstart', prefetch, { passive: true });
+
   // ظهور العناصر عند التمرير (مرة واحدة)
   const items = $$('.reveal');
   if (reduced || !('IntersectionObserver' in window)) { items.forEach((el) => el.classList.add('visible')); return; }

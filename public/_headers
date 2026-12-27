@@ -6,3 +6,14 @@
   Content-Security-Policy: script-src 'self' https://static.cloudflareinsights.com; frame-ancestors 'self'; object-src 'none'; base-uri 'self'
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
+
+# كل js/css في الصفحات عليه بصمة ?v= (tools/version.py) فبيتحفظ سنة. sw.js لازم يفضل طازة.
+/*.js
+  Cache-Control: public, max-age=31536000, immutable
+/*.css
+  Cache-Control: public, max-age=31536000, immutable
+/assets/*
+  Cache-Control: public, max-age=604800, stale-while-revalidate=2592000
+/sw.js
+  ! Cache-Control
+  Cache-Control: public, max-age=0, must-revalidate

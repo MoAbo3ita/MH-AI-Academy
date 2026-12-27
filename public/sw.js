@@ -20,7 +20,7 @@ self.addEventListener('fetch', (e) => {
   const req = e.request, url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/_vercel/')) return;   // التحليلات مابتتخزنش   // Supabase وأي موقع تاني: المتصفح يتعامل عادي
   e.respondWith(fetch(req).then((res) => {
-    if (res.ok && res.type === 'basic' && !res.redirected) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
+    if (res.ok && res.type === 'basic' && !res.redirected) { const copy = res.clone(); e.waitUntil(caches.open(CACHE).then(async (c) => { await c.delete(req, { ignoreSearch: true }); await c.put(req, copy); })); }
     return res;
-  }).catch(async () => (await caches.match(req)) || (await caches.match(url.pathname.replace(/(index)?\.html$/, ''))) || (req.mode === 'navigate' ? caches.match(OFFLINE) : Response.error())));
+  }).catch(async () => (await caches.match(req, { ignoreSearch: true })) || (await caches.match(url.pathname.replace(/(index)?\.html$/, ''))) || (req.mode === 'navigate' ? caches.match(OFFLINE) : Response.error())));
 });

@@ -6,9 +6,9 @@
   if (!C || !C.SUPABASE_URL || !C.SUPABASE_KEY) return;
   const { $$, h } = window.MH_DOM;
   const CACHE = 'mh_cms_v1';
-  const HEAD = { apikey: C.SUPABASE_KEY, Authorization: 'Bearer ' + C.SUPABASE_KEY };
+  // المفتاح العام في الرابط مش في header: كده المتصفح بيبعت طلب واحد بدل اتنين (من غير preflight)
   const get = (path) => Promise.race([
-    fetch(C.SUPABASE_URL + '/rest/v1/' + path, { headers: HEAD, cache: 'no-store' }).then((r) => (r.ok ? r.json() : Promise.reject(r.status))),
+    fetch(`${C.SUPABASE_URL}/rest/v1/${path}&apikey=${C.SUPABASE_KEY}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : Promise.reject(r.status))),
     new Promise((_, rej) => setTimeout(() => rej('timeout'), 6000))]);
   const waUrl = (num, msg) => `https://wa.me/${num}?text=${encodeURIComponent(msg)}`;
 
