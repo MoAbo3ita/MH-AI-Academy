@@ -61,6 +61,10 @@ body.pf-lock { overflow: hidden; }
 /* Forms */
 .pf-field { display: flex; flex-direction: column; gap: .4rem; margin-bottom: 1rem; text-align: right; }
 .pf-field > label { font-weight: 800; font-size: var(--fs-md); }
+.pf-pass { position: relative; }
+.pf-pass .form-input { padding-left: 3.2rem; }
+.pf-eye { position: absolute; inset: 0 auto 0 0; width: 48px; display: grid; place-items: center; background: none; border: 0; border-radius: var(--radius-md); cursor: pointer; opacity: .75; }
+.pf-eye:hover, .pf-eye:focus-visible { opacity: 1; }
 .pf-field small { color: var(--text-secondary); font-weight: 600; }
 .pf-row { display: grid; grid-template-columns: 1fr 1fr; gap: .9rem; }
 .pf-check { display: flex; align-items: center; gap: .55rem; font-weight: 700; cursor: pointer; }

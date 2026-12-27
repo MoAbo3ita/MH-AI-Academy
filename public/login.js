@@ -10,6 +10,7 @@
     const n = new URLSearchParams(location.search).get('next');
     return NEXT_ALLOWED.includes(n) ? n : 'lessons.html'; // قائمة مسموحة فقط: يمنع التحويل لمواقع خارجية
   };
+  $$('input[type=password]').forEach(M.withEye);
   const OTP = M.CFG.OTP_RESET;
   const forms = { login: $('#loginForm'), signup: $('#signupForm'), forgot: $('#forgotForm'), otp: $('#otpForm'), recovery: $('#recoveryForm') };
   const msg = $('#msg');

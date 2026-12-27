@@ -96,7 +96,18 @@
 
   /* ---------- النماذج والملفات ---------- */
   const say = (el, text, type) => { el.textContent = text || ''; el.className = 'pf-msg' + (type ? ' ' + type : ''); };
-  const field = (label, input, hint) => h('div', { class: 'pf-field' }, h('label', { text: label }), input, hint ? h('small', { text: hint }) : null);
+  // زر العين: يظهر كلمة المرور اللي مكتوبة في الخانة أو يخفيها
+  function withEye(input) {
+    const img = h('img', { alt: '', width: '22', height: '22' });
+    const eye = h('button', { class: 'pf-eye', type: 'button', onclick: () => set(input.type === 'password') }, img);
+    const set = (shown) => {
+      input.type = shown ? 'text' : 'password'; img.src = `assets/icons/eye${shown ? '-off' : ''}.svg`;
+      eye.title = shown ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'; eye.setAttribute('aria-label', eye.title);
+    };
+    const box = h('div', { class: 'pf-pass' }); input.replaceWith(box); box.append(input, eye); set(false);
+    return box;
+  }
+  const field = (label, input, hint) => h('div', { class: 'pf-field' }, h('label', { text: label }), input.type === 'password' ? withEye(input) : input, hint ? h('small', { text: hint }) : null);
   const must = (r) => { if (r.error) throw r.error; return r.data; };   // نتيجة Supabase: البيانات، أو خطأ يوصل للـ catch
   const digitsOnly = (input) => { input.addEventListener('input', () => { input.value = input.value.replace(/\D/g, '').slice(0, 11); }); return input; };
   const phoneInput = (value) => digitsOnly(h('input', { class: 'form-input', type: 'tel', inputmode: 'numeric', maxlength: '11', dir: 'ltr', placeholder: '01xxxxxxxxx', value: value || '' }));
@@ -204,6 +215,6 @@
   }
 
   window.MH = { sb, CFG, $, $$, h, toast, openModal, friendlyError, getUser, getProfile, requireUser, touchDevice, loadSettings, renderHeader,
-    btn, badge, kv, say, field, must, digitsOnly, phoneInput, gradeOptions, makeForm, checkFile, upload, uploadOwn, openLater, openFile, copyText, planPrice, methodName, isSubscribed, checkPassword, checkSignup, signUp,
+    btn, badge, kv, say, field, withEye, must, digitsOnly, phoneInput, gradeOptions, makeForm, checkFile, upload, uploadOwn, openLater, openFile, copyText, planPrice, methodName, isSubscribed, checkPassword, checkSignup, signUp,
     GRADES, GRADE_INFO, loadGrades, PHONE_RE, cleanEmail, uuid, fmtDate, gradeLabel, LETTERS: ['أ', 'ب', 'ج', 'د', 'هـ', 'و'] };
 })();
