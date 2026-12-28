@@ -1,5 +1,5 @@
 //=====================================================
-// MH AI Academy — Mail Relay (Google Apps Script)  v7 (رسايل الطالب نص بسيط عشان ماتروحش السبام)
+// MH AI Academy — Mail Relay (Google Apps Script)  v8 (رسايل الطالب بتتبعت من Gmail نفسه عشان ماتروحش السبام)
 // Owner: Mohamed Hany
 // قاعدة البيانات (Supabase) تبعت "حدث" لهنا، والسكربت يبعت الإيميلات.
 // الإعدادات السرية في: Project Settings ← Script properties (مش في الكود):
@@ -21,7 +21,7 @@ function esc_(s) {
   });
 }
 function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
-function doGet() { return json_({ status: "success", message: "MH AI Academy Mail API Running v7" }); }
+function doGet() { return json_({ status: "success", message: "MH AI Academy Mail API Running v8" }); }
 
 function doPost(e) {
   try {
@@ -71,13 +71,6 @@ function layout_(tone, title, intro, bodyHtml, buttons) {
       "MH AI Academy — إعداد المهندس / محمد هاني<br>لو محتاج مساعدة ردّ على الرسالة دي مباشرة.</td></tr>" +
     "</table></td></tr></table></body></html>";
 }
-// رسايل الطالب: نفس المحتوى من غير ألوان وكروت ورموز. التصميم التقيل كان بينزّلها السبام
-function simple_(tone, title, intro, bodyHtml, buttons) {
-  const links = (buttons || []).map(function (b) { return "<p><a href='" + esc_(b.href) + "'>" + esc_(b.label) + "</a></p>"; }).join("");
-  const body = bodyHtml.replace(/ style='[^']*'/g, "").replace(/ width='100%'/g, "").replace(/cellpadding='0'/g, "cellpadding='6'").replace("📎 ", "");
-  return "<div dir='rtl' style='font-family:Arial,sans-serif;font-size:16px;line-height:1.8;text-align:right'><p>" + intro + "</p>" + body + links +
-    "<p>" + BRAND + "<br>لو محتاج مساعدة ردّ على الرسالة دي.</p></div>";
-}
 // جدول تفاصيل منسّق
 function rows_(pairs) {
   const tr = pairs.filter(function (p) { return p && p[1] !== undefined && p[1] !== null && p[1] !== ""; }).map(function (p, i) {
@@ -102,9 +95,13 @@ function text_(html) {
 }
 function send_(to, subject, html, attachments) {
   if (!to) return;
-  const o = { to: to, subject: subject, body: text_(html), htmlBody: html, name: BRAND, replyTo: prop_("ADMIN_EMAIL", DEFAULT_ADMIN) };
+  const admin = prop_("ADMIN_EMAIL", DEFAULT_ADMIN), body = text_(html);
+  const o = { htmlBody: html, name: BRAND, replyTo: admin };
   if (attachments && attachments.length) o.attachments = attachments;
-  MailApp.sendEmail(o);
+  if (to === admin) return MailApp.sendEmail(to, subject, body, o);
+  // الطالب من GmailApp: رسايل MailApp الآلية كانت بتنزل سبام. GmailApp بيبوّظ الإيموجي فبنكتبه كود HTML
+  o.htmlBody = html.replace(/[\u{10000}-\u{10FFFF}]/gu, function (c) { return "&#" + c.codePointAt(0) + ";"; });
+  GmailApp.sendEmail(to, subject, body, o);
 }
 function toAdmin_(subject, html) { send_(prop_("ADMIN_EMAIL", DEFAULT_ADMIN), subject, html); }
 function wa_(phone) { return "https://wa.me/2" + String(phone || "").replace(/\D/g, ""); }
@@ -139,7 +136,7 @@ const HANDLERS = {
     toAdmin_("📩 تسجيل طالب جديد - " + r.name, layout_("info", "تسجيل طالب جديد", "وصل تسجيل جديد من صفحة التسجيل:",
       rows_([["الاسم", r.name], ["الصف", r.grade], ["رقم الطالب", r.phone], ["رقم ولي الأمر", r.parent_phone], ["الإيميل", r.email]]),
       [{ label: "واتساب الطالب", href: wa_(r.phone), color: "#25D366" }, { label: "واتساب ولي الأمر", href: wa_(r.parent_phone), color: "#128C7E" }]));
-    if (r.email) send_(r.email, "تم استلام تسجيلك - " + BRAND, simple_("success", "تم استلام تسجيلك",
+    if (r.email) send_(r.email, "تم استلام تسجيلك - " + BRAND, layout_("success", "تم استلام تسجيلك",
       "أهلًا <strong>" + esc_(r.name) + "</strong>، شكرًا لتسجيلك في أكاديمية MH.",
       "<p>هنتواصل معاك قريبًا بخصوص المواعيد وجروب الواتساب الخاص بـ <strong>" + esc_(r.grade) + "</strong>.</p>",
       [{ label: "زيارة الموقع", href: (d.site_url || "") + "/index.html" }]));
@@ -148,7 +145,7 @@ const HANDLERS = {
   // حساب جديد → ترحيب للطالب + إشعار للأدمن
   signup: function (d) {
     const s = d.student;
-    send_(s.email, "أهلًا بيك في " + BRAND, simple_("success", "أهلًا بيك في الأكاديمية",
+    send_(s.email, "أهلًا بيك في " + BRAND, layout_("success", "أهلًا بيك في الأكاديمية",
       "أهلًا <strong>" + esc_(s.name) + "</strong>، تم إنشاء حسابك بنجاح.",
       "<p>تقدر دلوقتي تدخل وتشوف الحصص والملفات المتاحة، وتشترك أو تشتري اللي يناسبك.</p>",
       [{ label: "ادخل على الحصص", href: lessonsLink_(d) }]));
@@ -173,7 +170,7 @@ const HANDLERS = {
     files.forEach(function (f) { const b = fetchPdf_(f.path, f.title); if (b) atts.push(b); });
     const missing = files.length > atts.length;
     const hasLesson = items.some(function (i) { return i.kind === "lesson"; });
-    send_(s.email, "تم تفعيل طلبك - " + BRAND, simple_("success", "تم قبول طلبك وتفعيله",
+    send_(s.email, "تم تفعيل طلبك - " + BRAND, layout_("success", "تم قبول طلبك وتفعيله",
       "أهلًا <strong>" + esc_(s.name) + "</strong>، دفعك اتراجع واتفعّل اللي طلبته:",
       rows_(items.map(function (i) { return [i.kind === "lesson" ? "حصة" : "ملف", i.title]; })) +
       (atts.length ? note_("📎 الملف مرفق", "الملف مرفق مع الرسالة دي، وبرضه متاح لك دايمًا من حسابك.", "success") : "") +
@@ -184,7 +181,7 @@ const HANDLERS = {
 
   order_rejected: function (d) {
     const s = d.student;
-    send_(s.email, "بخصوص طلبك - " + BRAND, simple_("danger", "مقدرناش نقبل طلبك",
+    send_(s.email, "بخصوص طلبك - " + BRAND, layout_("danger", "مقدرناش نقبل طلبك",
       "أهلًا <strong>" + esc_(s.name) + "</strong>، للأسف طلبك لـ <strong>" + esc_(itemsText_(d.items)) + "</strong> اترفض.",
       (d.order.note ? note_("السبب", d.order.note, "danger") : "") + "<p>تقدر تعيد المحاولة بعد المراجعة، أو تكلمنا على واتساب لو محتاج مساعدة.</p>",
       [{ label: "الحصص والملفات", href: lessonsLink_(d) }]));
@@ -193,7 +190,7 @@ const HANDLERS = {
   // الأدمن صحّح الواجب → للطالب
   homework_graded: function (d) {
     const s = d.student, w = d.homework;
-    send_(s.email, "واجبك اتصحح - " + BRAND, simple_("success", "واجبك اتصحح",
+    send_(s.email, "واجبك اتصحح - " + BRAND, layout_("success", "واجبك اتصحح",
       "أهلًا <strong>" + esc_(s.name) + "</strong>، المدرس صحّح واجب حصة <strong>" + esc_(w.lesson) + "</strong>.",
       big_("درجتك", w.score + " / 100", "success") + (w.feedback ? note_("ملاحظة المدرس", w.feedback, "success") : ""),
       [{ label: "الحصص والملفات", href: lessonsLink_(d) }]));
@@ -217,7 +214,7 @@ const HANDLERS = {
       : kind === "extended"
         ? "أهلًا <strong>" + esc_(s.name) + "</strong>، تم تمديد اشتراكك من طرف الإدارة."
         : "أهلًا <strong>" + esc_(s.name) + "</strong>، تم تفعيل اشتراكك من طرف الإدارة.";
-    send_(s.email, title + " - " + BRAND, simple_("success", title, intro,
+    send_(s.email, title + " - " + BRAND, layout_("success", title, intro,
       big_("اشتراكك ساري حتى", fmtDate_(d.until), "success") +
       rows_([["الخطة", b && b.plan], ["المدة", b && b.months ? b.months + " شهر" : ""], d.previous_until && kind === "extended" ? ["كان ينتهي في", fmtDate_(d.previous_until)] : null]) +
       "<p>تقدر دلوقتي تفتح كل المحتوى المخصص للمشتركين (حصص وملفات) طوال المدة.</p>",
@@ -226,7 +223,7 @@ const HANDLERS = {
 
   sub_rejected: function (d) {
     const s = d.student;
-    send_(s.email, "بخصوص طلب اشتراكك - " + BRAND, simple_("danger", "مقدرناش نقبل طلب الاشتراك",
+    send_(s.email, "بخصوص طلب اشتراكك - " + BRAND, layout_("danger", "مقدرناش نقبل طلب الاشتراك",
       "أهلًا <strong>" + esc_(s.name) + "</strong>، للأسف طلب اشتراكك اترفض.",
       (d.subscription.note ? note_("السبب", d.subscription.note, "danger") : "") + "<p>تقدر تعيد المحاولة أو تكلمنا على واتساب.</p>",
       [{ label: "صفحة الاشتراك", href: (d.site_url || "") + "/register.html" }]));
@@ -235,7 +232,7 @@ const HANDLERS = {
   // الأدمن لغى الاشتراك بسبب
   sub_cancelled: function (d) {
     const s = d.student;
-    send_(s.email, "بخصوص اشتراكك - " + BRAND, simple_("danger", "تم إيقاف اشتراكك",
+    send_(s.email, "بخصوص اشتراكك - " + BRAND, layout_("danger", "تم إيقاف اشتراكك",
       "أهلًا <strong>" + esc_(s.name) + "</strong>، تم إيقاف اشتراكك من طرف الإدارة.",
       (d.reason ? note_("السبب", d.reason, "danger") : "") + "<p>لو عندك أي استفسار أو شايف إن ده حصل بالغلط، كلمنا على واتساب أو ردّ على الرسالة دي.</p>",
       [{ label: "تواصل معنا", href: wa_(prop_("ADMIN_PHONE", "01555109204")), color: "#25D366" }]));
@@ -247,7 +244,7 @@ const HANDLERS = {
   sub_expiring: function (d) {
     const s = d.student, days = d.days_left;
     const when = days <= 0 ? "النهاردة" : days === 1 ? "بكرة" : "بعد " + days + " أيام";
-    send_(s.email, "اشتراكك هينتهي " + when + " - " + BRAND, simple_("warn", "اشتراكك قرّب يخلص",
+    send_(s.email, "اشتراكك هينتهي " + when + " - " + BRAND, layout_("warn", "اشتراكك قرّب يخلص",
       "أهلًا <strong>" + esc_(s.name) + "</strong>، اشتراكك هينتهي <strong>" + when + "</strong>.",
       big_("تاريخ الانتهاء", fmtDate_(d.until), "warn") + "<p>جدّد اشتراكك قبل ما يخلص عشان تفضل مفتوحة لك كل الحصص والملفات من غير انقطاع.</p>",
       [{ label: "جدّد اشتراكك", href: (d.site_url || "") + "/register.html" }]));
@@ -259,7 +256,7 @@ const HANDLERS = {
   // يوم الانتهاء → للأدمن وللطالب
   sub_expired: function (d) {
     const s = d.student;
-    send_(s.email, "انتهى اشتراكك - " + BRAND, simple_("danger", "انتهى اشتراكك",
+    send_(s.email, "انتهى اشتراكك - " + BRAND, layout_("danger", "انتهى اشتراكك",
       "أهلًا <strong>" + esc_(s.name) + "</strong>، اشتراكك انتهى بتاريخ <strong>" + esc_(fmtDate_(d.until)) + "</strong>.",
       "<p>المحتوى المخصص للمشتركين اتقفل لحد ما تجدّد. تقدر تجدّد في أي وقت وتكمل من مكانك.</p>",
       [{ label: "جدّد اشتراكك", href: (d.site_url || "") + "/register.html" }]));
