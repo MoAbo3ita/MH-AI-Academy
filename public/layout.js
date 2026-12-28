@@ -47,7 +47,7 @@
 <a class="footer-link" href="https://wa.me/201555109204" rel="noopener noreferrer" target="_blank"><img alt="" height="20" loading="lazy" src="assets/icons/whatsapp.svg" width="20"/><span class="num">01555109204</span></a>
 </div>
 </div>
-<div class="container footer-bottom"><p>© 2026 <span class="brand" data-k="site.93b1e41d">Mohamed Hany</span><span data-k="site.4f169ca5">. All Rights Reserved.</span></p></div>
+<div class="container footer-bottom"><p>© ${new Date().getFullYear()} <span class="brand" data-k="site.93b1e41d">Mohamed Hany</span><span data-k="site.4f169ca5">. All Rights Reserved.</span></p></div>
 </footer>
 <a aria-label="تواصل عبر واتساب" class="whatsapp-float" href="https://wa.me/201555109204" rel="noopener noreferrer" target="_blank">
 <img alt="" height="30" src="assets/icons/whatsapp.svg" width="30"/><span class="float-tooltip" role="tooltip">تواصل عبر واتساب</span>
@@ -57,5 +57,6 @@
 </button>`
   };
   if (me.dataset.part) me.insertAdjacentHTML('beforebegin', parts[me.dataset.part]);
+  if (me.dataset.part === 'bottom' && window.MH_INTRO) window.MH_INTRO.start();   // نبدأ البناء من غير ما نستنى باقي السكربتات
   window.MH_LAYOUT = parts;   // محرر النصوص في لوحة التحكم بيقرا منها
 })();

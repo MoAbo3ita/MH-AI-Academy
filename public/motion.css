@@ -1,0 +1,41 @@
+/* ===================== بناء الصفحة (intro.js) ===================== */
+/* opacity مش visibility: قارئ الشاشة وجوجل يشوفوا المحتوى حتى قبل ما يتبني */
+.mh-wait :is(main, .site-header, .site-footer, .whatsapp-float, #platformHeader) { opacity: 0; animation: mhSafe 0s 4s forwards; }
+@keyframes mhSafe { to { opacity: 1; } }   /* أمان: لو intro.js ما كمّلش، الصفحة تظهر لوحدها */
+[data-b] { opacity: 0 !important; transition: none !important; }   /* من غير transition: الإخفاء لازم يبقى فوري */
+.mh-built .reveal { animation: none !important; opacity: 1; transform: none; }
+.mh-stage { position: absolute; left: 0; top: 0; width: 100%; z-index: 9000; pointer-events: none; overflow: hidden; overflow: clip; direction: ltr; }
+.mh-stage canvas { position: fixed; left: 0; top: 0; width: 100%; }
+.mh-logo { position: fixed; filter: drop-shadow(0 0 14px #00c2ffb0) drop-shadow(0 0 44px #6d5df690); }
+.mh-cur { position: absolute; left: 0; top: 0; opacity: 0; will-change: transform; filter: drop-shadow(0 4px 8px #0008); }
+.mh-cur svg { display: block; }
+.mh-cur b { position: absolute; left: 17px; top: 19px; padding: 3px 10px; border-radius: 4px 12px 12px 12px; background: var(--c); color: #06101f; font: 800 13px/1.5 Cairo, sans-serif; white-space: nowrap; }
+.mh-caret { position: absolute; left: 0; top: 0; width: 3px; border-radius: 2px; box-shadow: 0 0 10px #00c2ff; }
+.mh-box { position: absolute; border: 1.5px solid var(--c); clip-path: inset(-4px -4px 104% 104%); }
+.mh-box::before { content: ""; position: absolute; inset: 0; background: var(--c); opacity: .09; }
+.mh-box::after { content: ""; position: absolute; left: -4px; bottom: -4px; width: 7px; height: 7px; background: #fff; border: 1.5px solid var(--c); }
+.mh-skip { position: fixed; z-index: 9001; bottom: max(20px, env(safe-area-inset-bottom)); left: 50%; translate: -50% 0; padding: 10px 22px; min-height: 44px; border-radius: 30px; border: 1px solid #ffffff2e; background: #0b1220e6; color: #dbe7f8; font: 700 14px Cairo, sans-serif; cursor: pointer; }
+@media print { [data-b] { opacity: 1 !important; } .mh-stage { display: none; } }
+
+/* ===================== الحلقة حوالين الشخصية (motion.js) ===================== */
+.mascot-wrap { perspective: 1100px; transform-style: preserve-3d; }
+.mh-orbit { position: absolute; left: 50%; top: 56%; width: 0; height: 0; --r: min(262px, 38vw); transform-style: preserve-3d; transform: rotateZ(-8deg) rotateX(74deg); transition: opacity .9s, scale .9s cubic-bezier(.16, 1, .3, 1); }
+.mh-orbit-off .mh-orbit { opacity: 0; scale: .2; transition: none; }
+.mh-ring { position: absolute; width: calc(var(--r) * 2); height: calc(var(--r) * 2); left: calc(var(--r) * -1); top: calc(var(--r) * -1); border-radius: 50%; border: 3px solid #35d0ff; box-shadow: 0 0 18px #00c2ff, inset 0 0 18px #00c2ff99; }
+.mh-lite .mh-ring { box-shadow: none; }
+.mh-orbit .chip { inset: auto; left: -28px; top: -28px; width: 56px; height: 56px; background: linear-gradient(145deg, #24508f, #141d49); border-color: #8fe5ff88; animation: mhOrbit 16s linear infinite; animation-delay: calc(var(--turn) * -16s); }
+@keyframes mhOrbit {
+  from { transform: rotateZ(0deg) translateX(var(--r)) rotateZ(0deg) rotateX(-74deg); }
+  to { transform: rotateZ(360deg) translateX(var(--r)) rotateZ(-360deg) rotateX(-74deg); }
+}
+.hero-visual { transition: transform .35s ease-out; }
+.mh-built .hero-visual.reveal { transform: perspective(1100px) rotateY(calc(var(--mx, 0) * 9deg)) rotateX(calc(var(--my, 0) * -7deg)); }
+
+/* ===================== إضاءة الكروت ===================== */
+:where(.glass-card) { position: relative; }
+.glass-card::after { content: ""; position: absolute; inset: 0; border-radius: inherit; opacity: 0; transition: opacity .25s; background: radial-gradient(280px circle at var(--gx, 50%) var(--gy, 50%), #7fe3ff30, transparent 70%); pointer-events: none; }
+.glass-card:active::after { opacity: 1; }
+@media (hover: hover) {
+  .glass-card:hover::after { opacity: 1; }
+  :is(.explore-card, .feature-card, .curr-card, .price-card, .nb-card, .pf-card):hover { rotate: var(--ax, 0) var(--ay, 1) 0 var(--ad, 0deg); transition: rotate .12s, transform .35s, border-color .35s, box-shadow .35s; }
+}
