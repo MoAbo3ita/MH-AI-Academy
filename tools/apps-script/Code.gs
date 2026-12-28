@@ -1,5 +1,5 @@
 //=====================================================
-// MH AI Academy — Mail Relay (Google Apps Script)  v8 (رسايل الطالب بتتبعت من Gmail نفسه عشان ماتروحش السبام)
+// MH AI Academy — Mail Relay (Google Apps Script)  v10 (رسايل الطالب بالتصميم المعدني: صورة متحركة من public/assets/mail)
 // Owner: Mohamed Hany
 // قاعدة البيانات (Supabase) تبعت "حدث" لهنا، والسكربت يبعت الإيميلات.
 // الإعدادات السرية في: Project Settings ← Script properties (مش في الكود):
@@ -11,6 +11,7 @@
 
 const DEFAULT_ADMIN = "midoaboeita235@gmail.com";
 const BRAND = "MH AI Academy";
+const MAIL_IMAGES = "https://mh-ai-academy.vercel.app/assets/mail/";
 const MAX_ATTACH_BYTES = 20 * 1024 * 1024;
 const METHOD = { instapay: "إنستا باي", wepay: "WE Pay" };
 
@@ -21,7 +22,7 @@ function esc_(s) {
   });
 }
 function json_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
-function doGet() { return json_({ status: "success", message: "MH AI Academy Mail API Running v8" }); }
+function doGet() { return json_({ status: "success", message: "MH AI Academy Mail API Running v10" }); }
 
 function doPost(e) {
   try {
@@ -71,6 +72,33 @@ function layout_(tone, title, intro, bodyHtml, buttons) {
       "MH AI Academy — إعداد المهندس / محمد هاني<br>لو محتاج مساعدة ردّ على الرسالة دي مباشرة.</td></tr>" +
     "</table></td></tr></table></body></html>";
 }
+// قالب الطالب: كارت أبيض هادي من غير هيدر غامق ولا رموز، مختلف عن القالب اللي Gmail علّم عليه سبام
+function student_(image, title, intro, bodyHtml, buttons) {
+  const btns = (buttons || []).map(function (b) {
+    return "<p style='margin:28px 0 0'><a href='" + esc_(b.href) + "' style='display:block;text-align:center;background:#eef1f7;color:#0b0e16;padding:15px;border-radius:10px;text-decoration:none;font-size:16px;font-weight:bold'>" + esc_(b.label) + "</a></p>";
+  }).join("");
+  return "<div dir='rtl' style='background:#08090f;font-family:Segoe UI,Tahoma,Arial,sans-serif'>" +
+    "<div style='max-width:480px;margin:0 auto;background:#08090f;color:#b4bccb;font-size:16px;line-height:1.9;text-align:right'>" +
+    "<img src='" + MAIL_IMAGES + image + ".gif' width='480' alt='" + BRAND + "' style='display:block;width:100%;height:auto;border:0;color:#eef1f7;text-align:center'>" +
+    "<div style='padding:14px 28px 36px'>" +
+    "<h2 style='margin:0 0 8px;font-size:26px;line-height:1.5;font-weight:600;color:#eef1f7'>" + esc_(title) + "</h2>" +
+    "<p style='margin:0 0 12px'>" + intro + "</p>" + bodyHtml.replace("📎 ", "") + btns +
+    "<p style='margin:30px 0 0;font-size:13px;line-height:1.8;color:#8b95a9'>م. محمد هاني<br>لو عندك سؤال، ردّ على الرسالة دي وهرد عليك.</p></div></div></div>";
+}
+// نفس rows_ و note_ و big_ على الخلفية الغامقة لرسايل الطالب
+function sRows_(pairs) {
+  const td = "padding:13px 0;border-top:1px solid #1d2230;vertical-align:top;";
+  return "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='margin:16px 0'>" + pairs.filter(function (p) { return p && p[1]; }).map(function (p) {
+    return "<tr><td style='" + td + "width:34%;color:#8b95a9;font-size:14px'>" + esc_(p[0]) + "</td><td style='" + td + "color:#eef1f7;font-weight:600'>" + esc_(p[1]) + "</td></tr>";
+  }).join("") + "</table>";
+}
+const SOFT = { success: "#8fd6a8", warn: "#f0c674", danger: "#ff9aa8" };
+function sNote_(label, text, tone) {
+  return "<div style='background:#12151f;border-radius:10px;padding:14px 18px;margin:16px 0'><strong style='color:" + SOFT[tone] + "'>" + esc_(label) + "</strong><br>" + esc_(text) + "</div>";
+}
+function sBig_(label, value) {
+  return "<div style='margin:18px 0'><div style='color:#8b95a9;font-size:14px'>" + esc_(label) + "</div><div style='font-size:32px;line-height:1.4;font-weight:600;color:#eef1f7'><span dir='ltr'>" + esc_(value) + "</span></div></div>";
+}
 // جدول تفاصيل منسّق
 function rows_(pairs) {
   const tr = pairs.filter(function (p) { return p && p[1] !== undefined && p[1] !== null && p[1] !== ""; }).map(function (p, i) {
@@ -90,7 +118,7 @@ function big_(label, value, tone) {
 
 // نسخة نص عادي من الرسالة: الرسالة اللي فيها HTML بس بتتشك فيها فلاتر السبام
 function text_(html) {
-  return html.replace(/<a [^>]*href='([^']*)'[^>]*>(.*?)<\/a>/g, "\n$2: $1\n").replace(/<br>|<\/(p|div|tr)>/g, "\n").replace(/<\/td>/g, " ").replace(/<[^>]+>/g, "")
+  return html.replace(/<a [^>]*href='([^']*)'[^>]*>(.*?)<\/a>/g, "\n$2: $1\n").replace(/<br>|<\/(p|div|tr|h2)>/g, "\n").replace(/<\/td>/g, " ").replace(/<[^>]+>/g, "")
     .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/[ \t]+/g, " ").replace(/\s*\n\s*/g, "\n").trim();
 }
 function send_(to, subject, html, attachments) {
@@ -136,19 +164,19 @@ const HANDLERS = {
     toAdmin_("📩 تسجيل طالب جديد - " + r.name, layout_("info", "تسجيل طالب جديد", "وصل تسجيل جديد من صفحة التسجيل:",
       rows_([["الاسم", r.name], ["الصف", r.grade], ["رقم الطالب", r.phone], ["رقم ولي الأمر", r.parent_phone], ["الإيميل", r.email]]),
       [{ label: "واتساب الطالب", href: wa_(r.phone), color: "#25D366" }, { label: "واتساب ولي الأمر", href: wa_(r.parent_phone), color: "#128C7E" }]));
-    if (r.email) send_(r.email, "تم استلام تسجيلك - " + BRAND, layout_("success", "تم استلام تسجيلك",
-      "أهلًا <strong>" + esc_(r.name) + "</strong>، شكرًا لتسجيلك في أكاديمية MH.",
-      "<p>هنتواصل معاك قريبًا بخصوص المواعيد وجروب الواتساب الخاص بـ <strong>" + esc_(r.grade) + "</strong>.</p>",
-      [{ label: "زيارة الموقع", href: (d.site_url || "") + "/index.html" }]));
+    if (r.email) send_(r.email, "بياناتك وصلت الأكاديمية", student_("logo", "بياناتك وصلت",
+      "إزيك يا <strong>" + esc_(r.name) + "</strong>، سجّلنا بياناتك في <strong>" + esc_(r.grade) + "</strong>.",
+      "<p>هكلمك على واتساب أحدد معاك المواعيد وأضيفك لجروب الصف.</p>",
+      [{ label: "صفحة الأكاديمية", href: (d.site_url || "") + "/index.html" }]));
   },
 
   // حساب جديد → ترحيب للطالب + إشعار للأدمن
   signup: function (d) {
     const s = d.student;
-    send_(s.email, "أهلًا بيك في " + BRAND, layout_("success", "أهلًا بيك في الأكاديمية",
-      "أهلًا <strong>" + esc_(s.name) + "</strong>، تم إنشاء حسابك بنجاح.",
-      "<p>تقدر دلوقتي تدخل وتشوف الحصص والملفات المتاحة، وتشترك أو تشتري اللي يناسبك.</p>",
-      [{ label: "ادخل على الحصص", href: lessonsLink_(d) }]));
+    send_(s.email, "حسابك في الأكاديمية جاهز", student_("hero", "حسابك جاهز",
+      "إزيك يا <strong>" + esc_(s.name) + "</strong>، حسابك في الأكاديمية اتفتح.",
+      "<p>ادخل بالإيميل ده وكلمة المرور اللي اخترتها، وهتلاقي حصص صفك وملفاته.</p>",
+      [{ label: "افتح حصصي", href: lessonsLink_(d) }]));
     toAdmin_("👤 حساب طالب جديد - " + s.name, layout_("info", "حساب طالب جديد", "طالب جديد أنشأ حساب على المنصة:",
       rows_(studentRows_(s)), [{ label: "واتساب الطالب", href: wa_(s.phone), color: "#25D366" }]));
   },
@@ -170,29 +198,29 @@ const HANDLERS = {
     files.forEach(function (f) { const b = fetchPdf_(f.path, f.title); if (b) atts.push(b); });
     const missing = files.length > atts.length;
     const hasLesson = items.some(function (i) { return i.kind === "lesson"; });
-    send_(s.email, "تم تفعيل طلبك - " + BRAND, layout_("success", "تم قبول طلبك وتفعيله",
+    send_(s.email, "تم تفعيل طلبك - " + BRAND, student_("logo", "تم قبول طلبك وتفعيله",
       "أهلًا <strong>" + esc_(s.name) + "</strong>، دفعك اتراجع واتفعّل اللي طلبته:",
-      rows_(items.map(function (i) { return [i.kind === "lesson" ? "حصة" : "ملف", i.title]; })) +
-      (atts.length ? note_("📎 الملف مرفق", "الملف مرفق مع الرسالة دي، وبرضه متاح لك دايمًا من حسابك.", "success") : "") +
-      (missing ? note_("ملحوظة", "تعذّر إرفاق الملف بالإيميل، لكنه متاح لك من صفحة الحصص في حسابك.", "warn") : "") +
+      sRows_(items.map(function (i) { return [i.kind === "lesson" ? "حصة" : "ملف", i.title]; })) +
+      (atts.length ? sNote_("📎 الملف مرفق", "الملف مرفق مع الرسالة دي، وبرضه متاح لك دايمًا من حسابك.", "success") : "") +
+      (missing ? sNote_("ملحوظة", "تعذّر إرفاق الملف بالإيميل، لكنه متاح لك من صفحة الحصص في حسابك.", "warn") : "") +
       "<p>" + (hasLesson ? "تقدر تشاهد الحصة من حسابك دلوقتي." : "تقدر تفتح الملف من حسابك أي وقت.") + "</p>",
       [{ label: "الحصص والملفات", href: lessonsLink_(d) }]), atts);
   },
 
   order_rejected: function (d) {
     const s = d.student;
-    send_(s.email, "بخصوص طلبك - " + BRAND, layout_("danger", "مقدرناش نقبل طلبك",
+    send_(s.email, "بخصوص طلبك - " + BRAND, student_("logo", "مقدرناش نقبل طلبك",
       "أهلًا <strong>" + esc_(s.name) + "</strong>، للأسف طلبك لـ <strong>" + esc_(itemsText_(d.items)) + "</strong> اترفض.",
-      (d.order.note ? note_("السبب", d.order.note, "danger") : "") + "<p>تقدر تعيد المحاولة بعد المراجعة، أو تكلمنا على واتساب لو محتاج مساعدة.</p>",
+      (d.order.note ? sNote_("السبب", d.order.note, "danger") : "") + "<p>تقدر تعيد المحاولة بعد المراجعة، أو تكلمنا على واتساب لو محتاج مساعدة.</p>",
       [{ label: "الحصص والملفات", href: lessonsLink_(d) }]));
   },
 
   // الأدمن صحّح الواجب → للطالب
   homework_graded: function (d) {
     const s = d.student, w = d.homework;
-    send_(s.email, "واجبك اتصحح - " + BRAND, layout_("success", "واجبك اتصحح",
+    send_(s.email, "واجبك اتصحح - " + BRAND, student_("logo", "واجبك اتصحح",
       "أهلًا <strong>" + esc_(s.name) + "</strong>، المدرس صحّح واجب حصة <strong>" + esc_(w.lesson) + "</strong>.",
-      big_("درجتك", w.score + " / 100", "success") + (w.feedback ? note_("ملاحظة المدرس", w.feedback, "success") : ""),
+      sBig_("درجتك", w.score + " / 100") + (w.feedback ? sNote_("ملاحظة المدرس", w.feedback, "success") : ""),
       [{ label: "الحصص والملفات", href: lessonsLink_(d) }]));
   },
 
@@ -214,27 +242,27 @@ const HANDLERS = {
       : kind === "extended"
         ? "أهلًا <strong>" + esc_(s.name) + "</strong>، تم تمديد اشتراكك من طرف الإدارة."
         : "أهلًا <strong>" + esc_(s.name) + "</strong>، تم تفعيل اشتراكك من طرف الإدارة.";
-    send_(s.email, title + " - " + BRAND, layout_("success", title, intro,
-      big_("اشتراكك ساري حتى", fmtDate_(d.until), "success") +
-      rows_([["الخطة", b && b.plan], ["المدة", b && b.months ? b.months + " شهر" : ""], d.previous_until && kind === "extended" ? ["كان ينتهي في", fmtDate_(d.previous_until)] : null]) +
+    send_(s.email, title + " - " + BRAND, student_("card", title, intro,
+      sBig_("اشتراكك ساري حتى", fmtDate_(d.until)) +
+      sRows_([["الخطة", b && b.plan], ["المدة", b && b.months ? b.months + " شهر" : ""], d.previous_until && kind === "extended" ? ["كان ينتهي في", fmtDate_(d.previous_until)] : null]) +
       "<p>تقدر دلوقتي تفتح كل المحتوى المخصص للمشتركين (حصص وملفات) طوال المدة.</p>",
       [{ label: "ادخل على الحصص", href: lessonsLink_(d) }]));
   },
 
   sub_rejected: function (d) {
     const s = d.student;
-    send_(s.email, "بخصوص طلب اشتراكك - " + BRAND, layout_("danger", "مقدرناش نقبل طلب الاشتراك",
+    send_(s.email, "بخصوص طلب اشتراكك - " + BRAND, student_("logo", "مقدرناش نقبل طلب الاشتراك",
       "أهلًا <strong>" + esc_(s.name) + "</strong>، للأسف طلب اشتراكك اترفض.",
-      (d.subscription.note ? note_("السبب", d.subscription.note, "danger") : "") + "<p>تقدر تعيد المحاولة أو تكلمنا على واتساب.</p>",
+      (d.subscription.note ? sNote_("السبب", d.subscription.note, "danger") : "") + "<p>تقدر تعيد المحاولة أو تكلمنا على واتساب.</p>",
       [{ label: "صفحة الاشتراك", href: (d.site_url || "") + "/register.html" }]));
   },
 
   // الأدمن لغى الاشتراك بسبب
   sub_cancelled: function (d) {
     const s = d.student;
-    send_(s.email, "بخصوص اشتراكك - " + BRAND, layout_("danger", "تم إيقاف اشتراكك",
+    send_(s.email, "بخصوص اشتراكك - " + BRAND, student_("logo", "تم إيقاف اشتراكك",
       "أهلًا <strong>" + esc_(s.name) + "</strong>، تم إيقاف اشتراكك من طرف الإدارة.",
-      (d.reason ? note_("السبب", d.reason, "danger") : "") + "<p>لو عندك أي استفسار أو شايف إن ده حصل بالغلط، كلمنا على واتساب أو ردّ على الرسالة دي.</p>",
+      (d.reason ? sNote_("السبب", d.reason, "danger") : "") + "<p>لو عندك أي استفسار أو شايف إن ده حصل بالغلط، كلمنا على واتساب أو ردّ على الرسالة دي.</p>",
       [{ label: "تواصل معنا", href: wa_(prop_("ADMIN_PHONE", "01555109204")), color: "#25D366" }]));
     toAdmin_("🚫 تم إلغاء اشتراك " + s.name, layout_("info", "تم إلغاء اشتراك طالب", "تم الإلغاء بنجاح وتم إبلاغ الطالب.",
       rows_([["السبب", d.reason || "—"], ["كان ينتهي في", d.was_until ? fmtDate_(d.was_until) : ""]].concat(studentRows_(s)))));
@@ -244,9 +272,9 @@ const HANDLERS = {
   sub_expiring: function (d) {
     const s = d.student, days = d.days_left;
     const when = days <= 0 ? "النهاردة" : days === 1 ? "بكرة" : "بعد " + days + " أيام";
-    send_(s.email, "اشتراكك هينتهي " + when + " - " + BRAND, layout_("warn", "اشتراكك قرّب يخلص",
+    send_(s.email, "اشتراكك هينتهي " + when + " - " + BRAND, student_("logo", "اشتراكك قرّب يخلص",
       "أهلًا <strong>" + esc_(s.name) + "</strong>، اشتراكك هينتهي <strong>" + when + "</strong>.",
-      big_("تاريخ الانتهاء", fmtDate_(d.until), "warn") + "<p>جدّد اشتراكك قبل ما يخلص عشان تفضل مفتوحة لك كل الحصص والملفات من غير انقطاع.</p>",
+      sBig_("تاريخ الانتهاء", fmtDate_(d.until)) + "<p>جدّد اشتراكك قبل ما يخلص عشان تفضل مفتوحة لك كل الحصص والملفات من غير انقطاع.</p>",
       [{ label: "جدّد اشتراكك", href: (d.site_url || "") + "/register.html" }]));
     toAdmin_("⏳ اشتراك " + s.name + " هينتهي " + when, layout_("warn", "اشتراك قرّب ينتهي", "اشتراك الطالب ده هينتهي " + when + ":",
       big_("تاريخ الانتهاء", fmtDate_(d.until), "warn") + rows_(studentRows_(s)),
@@ -256,7 +284,7 @@ const HANDLERS = {
   // يوم الانتهاء → للأدمن وللطالب
   sub_expired: function (d) {
     const s = d.student;
-    send_(s.email, "انتهى اشتراكك - " + BRAND, layout_("danger", "انتهى اشتراكك",
+    send_(s.email, "انتهى اشتراكك - " + BRAND, student_("logo", "انتهى اشتراكك",
       "أهلًا <strong>" + esc_(s.name) + "</strong>، اشتراكك انتهى بتاريخ <strong>" + esc_(fmtDate_(d.until)) + "</strong>.",
       "<p>المحتوى المخصص للمشتركين اتقفل لحد ما تجدّد. تقدر تجدّد في أي وقت وتكمل من مكانك.</p>",
       [{ label: "جدّد اشتراكك", href: (d.site_url || "") + "/register.html" }]));
