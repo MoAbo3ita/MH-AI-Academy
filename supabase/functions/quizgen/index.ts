@@ -64,7 +64,7 @@ const SEC1 = `إنت بتكتب أسئلة امتحان لمنهج "البرمج
 1. اكتب الأسئلة بالعربية الفصحى البسيطة، والمصطلح الأجنبي بين قوسين بعد العربي زي المذكرة، مثل: الاستمرارية (Persistence).
 2. التزم بمحتوى الدرس اللي تحت فقط ولا تضف معلومات من خارج المنهج.
 3. تحت هتلاقي "أسئلة من بنك المستر" على نفس الدرس: اتعلم منها الأسلوب والمستوى، لكن اكتب أسئلة جديدة ولا تنسخ أي سؤال منها بنصه.
-4. ممنوع أي سؤال على الموضوعات الملغية حتى لو جت سيرتها: التشفير بالمفاتيح، التوقيع الرقمي، دالة التجزئة (Hash)، الشهادة الرقمية، SSL، التناظري والرقمي، رقمنة الصوت، الفيديو والضغط. (ترميز الأحرف Encoding/Decoding مش ملغي.)
+4. ممنوع أي سؤال أو اختيار (حتى لو اختيار غلط) من الموضوعات الملغية حتى لو جت سيرتها: التشفير بالمفاتيح، التوقيع الرقمي، دالة التجزئة (Hash)، الشهادة الرقمية، SSL، التناظري والرقمي، رقمنة الصوت، الفيديو والضغط. (ترميز الأحرف Encoding/Decoding مش ملغي.)
 5. سؤال الاختيار من متعدد (ما عدا صح وخطأ) له 4 اختيارات بالضبط (أ، ب، ج، د) وإجابة واحدة صحيحة فقط. اكتب نص الاختيار من غير الحرف.
 6. الاختيارات الخاطئة تكون مصطلحات من نفس الدرس أو الوحدة، أو ناتج غلطة مشهورة في الحساب، وليست سخيفة أو واضحة الخطأ.
 7. وزّع مكان الإجابة الصحيحة بين أ و ب و ج و د ولا تجعلها في نفس المكان دائمًا.
@@ -113,6 +113,7 @@ const QUALITY = `
 - سؤال قصير ومباشر، جملة واحدة، بالفصحى البسيطة، زي الأمثلة المعتمدة بالظبط. ممنوع الحشو زي "أي من الأمثلة التالية يعد تطبيقًا مباشرًا لمبدأ" أو "النتيجة الرياضية البرمجية" أو "احكم على العبارة التالية".
 - صيغ معتمدة: "… يُسمى:"، "يُقصد بـ …:"، "أي مما يلي يُعد مثالًا على …؟"، "ما المصطلح الذي يعبر عن …؟"، "ما الفرق بين … و …؟"، "علّل: …"، "قارن بين … و … من حيث …"، "اذكر …"، "عرّف …".
 - أي سؤال ناتج كود نصه: "ما النتيجة المتوقعة للكود التالي؟"، واكتشاف الخطأ: "ما الخطأ في الكود التالي؟". وسؤال mcq_judgment هو العبارة نفسها بين «» بس.
+- الإجابة ما تكونش مكتوبة في نص السؤال، والسؤال ما يبقاش بديهي (زي "ما أول خطوة عند استدعاء الدالة؟" وإجابته "استدعاء الدالة").
 - عبارة الصح والخطأ جملة خبرية واحدة فيها معلومة واحدة.
 - code_output_written بيتصحح بالحرف: السؤال يحدد الشكل بالظبط (مثلًا: "اكتب الناتج في 4 خانات").
 - الشرح يقول السبب نفسه، مش يعيد الإجابة. ومن غير أخطاء إملائية.`;
@@ -151,7 +152,7 @@ const SCHEMA = {
           answer_text: { type: "STRING", description: "الإجابة النموذجية للمقالي والكود المكتوب، وفاضي للاختيار" },
           explanation: { type: "STRING" },
         },
-        required: ["type", "level", "point", "source", "question", "explanation"],
+        required: ["type", "level", "point", "source", "question", "answer", "answer_text", "explanation"],
       },
     },
   },
@@ -229,7 +230,7 @@ const same = (a: string, b: string) => {
 const FILLER = new Set("اكتب المصطلح العلمي التاليه التالي ماذا تعني يعني تسمي يسمي يقصد المقصود الذي التي علي هذه تستخدم يستخدم وظيفه الكلمه المفتاحيه لغه بايثون python برنامج عرف اذكر صحيحه خاطئه".split(" ").map((w) => stem(norm(w))));
 const fact = (q: any, answer: string) => new Set(words(q.question + " " + answer).map(stem).filter((w) => !FILLER.has(w)));
 const within = (a: Set<string>, b: Set<string>) => { let both = 0; for (const w of a) if (b.has(w)) both++; const n = Math.min(a.size, b.size); return n >= 2 && both / n >= 0.75; };
-const SLANG = /(^|[\s(«])(بي(?!ن([\s:،.]|$)|ان|ئ|ت|ع|كسل)[\u0621-\u064A]{3,}|بتست[\u0621-\u064A]+|[بو]تطلع|اللي|عشان|مش|لوحده|لوحدها|فلوس)(?=$|[\s،.:)»؟])/;
+const SLANG = /(^|[\s(«])(بي(?!ن([\s:،.]|$)|ان|ئ|ت|ع|كسل)[\u0621-\u064A]{3,}|بتست[\u0621-\u064A]+|[بو]تطلع|اللي|من غير(?= (?!ال))|عشان|مش|لوحده|لوحدها|فلوس)(?=$|[\s،.:)»؟])/;
 // بيرجّع سبب المشكلة في كل سؤال، أو "" لو سليم
 export function flaws(rows: any[], body: string): string[] {
   const memo = norm(body).replace(/\s+/g, "");
@@ -243,6 +244,8 @@ export function flaws(rows: any[], body: string): string[] {
     const twin = seen.find((p) => (!calc && !p.calc && within(f, p.f)) || (q.point && same(p.point, q.point)) || (!q.code && !p.code && same(p.question, q.question)) || (!calc && !p.calc && words(term).length > 0 && same(p.term, term)));
     if (twin) return `مكرر مع: ${twin.question}`;
     if (SLANG.test([q.question, ...(q.options ?? []), calc ? "" : q.answer_text].join(" "))) return "صياغة عامية، اكتبها بالفصحى";
+    const asked = words(q.question).map(stem), inQuestion = (o: string) => { const w = words(o).map(stem).filter((x) => !FILLER.has(x)); return w.length > 1 && w.every((x) => asked.includes(x)); };
+    if (!calc && q.kind === "mcq" && answer && inQuestion(answer) && q.options.filter(inQuestion).length === 1) return "الإجابة مكتوبة في السؤال";
     if (!q.explanation) return "من غير شرح";
     if (q.kind === "mcq" && q.qtype !== "true_false" && q.options.length !== 4) return "الاختيارات مش 4";
     if (foreign) return `اختيار مش من المنهج: ${foreign}`;
@@ -373,7 +376,7 @@ Deno.serve(async (req) => {
   };
 
   // 1) المخطط: عدد الأسئلة على قد أفكار الدرس (لو فشل بنكمل من غير خطة)
-  const planned = await step("plan", PLAN + memo, `طلّع أفكار ${text}، بحد أقصى ${count + 7} فكرة.` + avoid, PLAN_SCHEMA, "LOW", 25_000);
+  const planned = await step("plan", PLAN + memo, `طلّع أفكار ${text}. الدرس الكبير يطلع منه ${count + 7} فكرة (ده الحد الأقصى)، والصغير أقل. عدّي على كل فقرة ومثال وكود وجدول في المذكرة قبل ما تقفل القائمة.` + avoid, PLAN_SCHEMA, "MEDIUM", 25_000);
   const points = cleanPlan(planned.out, lesson.body);
   const hasPlan = points.length >= 5, floor = Math.min(count, Math.max(5, Math.round(count * 0.75)));
   const all = hasPlan ? Math.min(count + 7, Math.max(floor, points.length)) : count + 7;   // زيادة عشان نستبعد الضعيف
