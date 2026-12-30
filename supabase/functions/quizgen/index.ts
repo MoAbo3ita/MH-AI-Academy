@@ -95,18 +95,26 @@ const SEC1 = `إنت بتكتب أسئلة امتحان لمنهج "البرمج
 - true_false: "زيادة دقة الصورة (Resolution) لا تؤثر على حجم الملف." الإجابة ب. الشرح: "التصحيح: زيادة الدقة بتزود حجم الملف، لأن عدد البكسلات بيزيد."
 - short_definition: "اكتب المصطلح العلمي: أصغر عنصر في الصورة المعروضة على الشاشة." answer_text: "البكسل (Pixel)".
 - code_output_written: "حوّل العدد الثنائي 1101 إلى النظام العشري. اكتب الناتج فقط." answer_text: "13".`;
-// قواعد الجودة للصفين (من مراجعة أول 60 سؤال طلعوا من الدالة)
+// قواعد الصفين: المعلومة من المذكرة، والصياغة بنظام ملفات المستر
 const QUALITY = `
-## قواعد الجودة (أهم حاجة)
-- كل فكرة أو مصطلح يكون إجابة لسؤال واحد بس في الامتحان كله. لو الدرس صغير، اسأل عن نفس الفكرة من زاوية مختلفة تمامًا (تعريف مرة، وموقف مرة).
-- غطّي كل أجزاء الدرس من أوله لآخره، مش أول جزء بس.
-- ممنوع أي مصطلح أو اسم مش مكتوب في المذكرة، حتى في الاختيارات الغلط والشرح.
-- الاختيارات الأربعة من نفس النوع وقريبين في الطول، وكل اختيار غلط يقع فيه طالب مذاكرش كويس. ممنوع "كل ما سبق" و"لا شيء مما سبق"، وممنوع كلام ملوش معنى في السؤال.
-- مفيش سؤال نصه أو اختياراته بتكشف إجابة سؤال تاني، ولا سؤال ينفع له إجابتين.
-- code_output_written بيتصحح بالحرف: السؤال لازم يحدد الشكل بالظبط (مثلًا: "اكتب الناتج في 4 خانات").
-- الشرح يقول السبب نفسه، مش يعيد الإجابة، ويوضح الفرق عن أقرب اختيار غلط لو في لخبطة مشهورة.`;
+## المصدر: المنهج بس
+- السؤال والإجابة والاختيارات الغلط والشرح كلهم من المذكرة اللي تحت. أي مصطلح أو اسم أو رقم معلومة مش مكتوب فيها ممنوع، حتى لو صح.
+- source: انسخ من المذكرة بالحرف الجملة اللي بتثبت الإجابة. مفيش جملة تثبتها = ما تكتبش السؤال. (في الحساب والكود: جملة القاعدة أو المثال.)
+- الاختيارات الغلط: مصطلحات أو تعريفات أو أمثلة تانية من المذكرة نفسها، من نفس نوع الإجابة وقريبة منها في الطول. في الحساب والكود: ناتج غلطة مشهورة. ممنوع "كل ما سبق" و"لا شيء مما سبق"، وممنوع اختيار باين إنه غلط أو إجابة أطول من الباقي بشكل واضح.
+## منع التكرار
+- point: اسم الفكرة اللي السؤال بيختبرها في كلمتين أو تلاتة (زي "تعريف الدودة"، "الفرق بين الفيروس والدودة"). قبل ما تكتب، قسّم المذكرة كلها لأفكار ووزّع الأسئلة عليها من أولها لآخرها: كل سؤال فكرة مختلفة.
+- نفس المصطلح ما يبقاش إجابة لسؤالين، والمقارنة بين نفس الاتنين تيجي مرة واحدة بس في الامتحان كله (اختيار أو مقالي أو صح وخطأ).
+- لو أفكار الدرس قليلة: اسأل عن مثال أو سبب أو استخدام أو خطوة مكتوبة في المذكرة، مش عن نفس التعريف بكلام تاني.
+- مفيش سؤال بيكشف إجابة سؤال تاني، ولا سؤال ينفع له إجابتين.
+## الصياغة (نظام ملفات المستر)
+- سؤال قصير ومباشر، جملة واحدة، بالفصحى البسيطة، زي الأمثلة المعتمدة بالظبط. ممنوع الحشو زي "أي من الأمثلة التالية يعد تطبيقًا مباشرًا لمبدأ" أو "النتيجة الرياضية البرمجية" أو "احكم على العبارة التالية".
+- صيغ معتمدة: "… يُسمى:"، "يُقصد بـ …:"، "أي مما يلي يُعد مثالًا على …؟"، "ما المصطلح الذي يعبر عن …؟"، "ما الفرق بين … و …؟"، "علّل: …"، "قارن بين … و … من حيث …"، "اذكر …"، "عرّف …".
+- أي سؤال ناتج كود نصه: "ما النتيجة المتوقعة للكود التالي؟"، واكتشاف الخطأ: "ما الخطأ في الكود التالي؟". وسؤال mcq_judgment هو العبارة نفسها بين «» بس.
+- عبارة الصح والخطأ جملة خبرية واحدة فيها معلومة واحدة.
+- code_output_written بيتصحح بالحرف: السؤال يحدد الشكل بالظبط (مثلًا: "اكتب الناتج في 4 خانات").
+- الشرح يقول السبب نفسه، مش يعيد الإجابة. ومن غير أخطاء إملائية.`;
 const REVIEW = `إنت مراجع امتحانات دقيق جدًا. هتاخد امتحان مكتوب على المذكرة اللي تحت، وترجّعه كله بعد التصليح بنفس شكل JSON.
-لكل سؤال: حلّه بنفسك من الأول من غير ما تبص على الإجابة المكتوبة (الحساب والكود خطوة خطوة)، وبعدين قارن. صلّح أي إجابة أو شرح غلط، وأي حاجة مخالفة للقواعد اللي تحت. السؤال المكرر أو الضعيف أو اللي من بره المذكرة شيله واكتب مكانه سؤال أحسن من نفس النوع. السؤال السليم سيبه زي ما هو. حافظ على نفس عدد كل نوع.
+لكل سؤال: حلّه بنفسك من الأول من غير ما تبص على الإجابة المكتوبة (الحساب والكود خطوة خطوة)، وبعدين قارن. صلّح أي إجابة أو شرح غلط، وأي حاجة مخالفة للقواعد اللي تحت. السؤال المكرر أو الضعيف أو صياغته مش بنظام المستر أو اللي من بره المذكرة شيله واكتب مكانه سؤال أحسن من نفس النوع على فكرة لسه ما اتسألتش. السؤال السليم سيبه زي ما هو. حافظ على نفس عدد كل نوع.
 
 `;
 const isSec1 = (grade: string) => /الأول الثانوي/.test(grade);
@@ -121,6 +129,8 @@ const SCHEMA = {
         properties: {
           type: { type: "STRING", enum: [...MCQ_TYPES, ...WRITTEN_TYPES] },
           level: { type: "STRING", enum: ["تذكر", "فهم", "تطبيق"] },
+          point: { type: "STRING", description: "الفكرة اللي السؤال بيختبرها، في كلمتين أو تلاتة" },
+          source: { type: "STRING", description: "الجملة اللي بتثبت الإجابة، منسوخة بالحرف من المذكرة" },
           question: { type: "STRING" },
           code: { type: "STRING" },
           options: { type: "ARRAY", items: { type: "STRING" } },
@@ -128,7 +138,7 @@ const SCHEMA = {
           answer_text: { type: "STRING", description: "الإجابة النموذجية للمقالي والكود المكتوب، وفاضي للاختيار" },
           explanation: { type: "STRING" },
         },
-        required: ["type", "level", "question", "explanation"],
+        required: ["type", "level", "point", "source", "question", "explanation"],
       },
     },
   },
@@ -145,7 +155,7 @@ export function toRows(raw: unknown): any[] {
   dropped.length = 0;
   for (const q of list) {
     const type = s(q?.type, 40), question = s(q?.question, 1000), explanation = s(q?.explanation, 1500);
-    const base = { qtype: type, level: s(q?.level, 20), question, code: s(q?.code, 3000), explanation };
+    const base = { qtype: type, level: s(q?.level, 20), question, code: s(q?.code, 3000), explanation, point: s(q?.point, 200), source: s(q?.source, 600) };
     if (question.length < 2) continue;
     if (MCQ_TYPES.includes(type)) {
       const options = Array.isArray(q.options) ? q.options.map((o: unknown) => s(o, 500).replace(/^(هـ|[أبجدو])[\)\-.:]\s*/, "")).filter(Boolean) : [];
@@ -174,6 +184,43 @@ export function toRows(raw: unknown): any[] {
     } else dropped.push(type || "?");
   }
   return out;
+}
+
+// ---- فحص بالكود: التكرار، والكلام اللي مش من المنهج ----
+const norm = (t: string) => t.toLowerCase().normalize("NFKC").replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه");
+const words = (t: string) => norm(t).match(/[a-z]{2,}|[\u0621-\u064A]{3,}/g) ?? [];
+const stem = (w: string) => { const x = w.replace(/^(وال|بال|كال|فال|لل|ال)/, ""); return x.length >= 3 ? x : w; };
+// نسبة كلام النص الموجود في المذكرة (من غير مسافات، لأن حروف المذكرة ساعات متقطعة)
+const inMemo = (t: string, memo: string) => { const w = words(t); return w.length ? w.filter((x) => memo.includes(stem(x))).length / w.length : 1; };
+const same = (a: string, b: string) => {
+  const x = new Set(words(a).map(stem)), y = new Set(words(b).map(stem));
+  let both = 0; for (const w of x) if (y.has(w)) both++;
+  return x.size > 0 && both / Math.max(1, new Set([...x, ...y]).size) >= 0.6;
+};
+// بيرجّع سبب المشكلة في كل سؤال، أو "" لو سليم
+export function flaws(rows: any[], body: string): string[] {
+  const memo = norm(body).replace(/\s+/g, "");
+  const seen: any[] = [];
+  return rows.map((q) => {
+    const calc = /code|calculation|error/.test(q.qtype);
+    const answer = q.qtype === "true_false" ? "" : q.kind === "mcq" ? q.options[q.correct] : q.answer_text;
+    const foreign = calc ? undefined : (q.options ?? []).find((o: string) => (norm(o).match(/[a-z]{3,}/g) ?? []).some((w) => !memo.includes(w)));
+    const twin = seen.find((p) => (q.point && same(p.point, q.point)) || (!q.code && !p.code && same(p.question, q.question)) || (!calc && !p.calc && words(answer).length > 0 && same(p.answer, answer)));
+    if (twin) return `مكرر مع: ${twin.question}`;
+    if (foreign) return `اختيار مش من المنهج: ${foreign}`;
+    if (!q.source || inMemo(q.source, memo) < 0.8) return "الجملة اللي بتثبته مش في المذكرة";
+    seen.push({ ...q, answer, calc });
+    return "";
+  });
+}
+// بنطلب أسئلة زيادة وناخد السليم الأول، والمشكوك فيه بس لو العدد نقص
+export function pick(rows: any[], body: string, want: { tf: number; written: number; mcq: number }): any[] {
+  const bad = flaws(rows, body);
+  const kind = (q: any) => (q.qtype === "true_false" ? "tf" : q.kind) as keyof typeof want;
+  const total = want.tf + want.written + want.mcq, left = { ...want }, chosen = new Set<number>();
+  for (const clean of [true, false]) rows.forEach((q, i) => { if (!chosen.has(i) && !bad[i] === clean && left[kind(q)] > 0) { left[kind(q)]--; chosen.add(i); } });
+  for (const clean of [true, false]) rows.forEach((q, i) => { if (!chosen.has(i) && !bad[i] === clean && chosen.size < total) chosen.add(i); });
+  return rows.filter((_, i) => chosen.has(i));
 }
 
 async function callGemini(payload: string, timeout = 110_000, attempts = 2): Promise<Response | null> {
@@ -241,8 +288,9 @@ Deno.serve(async (req) => {
   }).then((r) => (r.ok ? r.json() : [])).catch(() => []);
   const avoid = old.length ? "\n\nالأسئلة دي محفوظة على نفس الدرس، ما تكررش فكرتها:\n" + old.map((q: any) => "- " + String(q.question).slice(0, 200)).join("\n") : "";
   const tf = Math.round(count / 4), written = Math.round(count * 0.35), mcq = count - tf - written, codeMin = Math.max(1, Math.round(count / 5));
-  const ask = `اكتب ${count} سؤال بالظبط على درس "${lesson.title}" (الوحدة ${lesson.unit} — ${lesson.grade}):
-${mcq} سؤال اختيار من متعدد (نوّع بين أنواع mcq_*) + ${tf} سؤال صح أو خطأ (true_false) + ${written} سؤال مقالي/كود مكتوب (short_* و code_output_written)، ${sec1
+  const more = { mcq: mcq + 3, tf: tf + 2, written: written + 2 }, all = count + 7;   // زيادة عشان نستبعد المكرر
+  const ask = `اكتب ${all} سؤال بالظبط على درس "${lesson.title}" (الوحدة ${lesson.unit} — ${lesson.grade}):
+${more.mcq} سؤال اختيار من متعدد (نوّع بين أنواع mcq_*) + ${more.tf} سؤال صح أو خطأ (true_false) + ${more.written} سؤال مقالي/كود مكتوب (short_* و code_output_written)، ${sec1
     ? `ومنهم ${codeMin} أسئلة حساب على الأقل (mcq_calculation أو code_output_written) لو الدرس فيه أرقام أو دوائر منطقية. لو مفيهوش، ما تستخدمش النوعين دول.`
     : `ومنهم ${codeMin} أسئلة كود على الأقل لو الدرس فيه برمجة.`}` + avoid;
   const rules = (sec1 ? SEC1 : PREP3) + QUALITY + "\n\n# المذكرة (الدرس)\n" + lesson.body;
@@ -252,7 +300,7 @@ ${mcq} سؤال اختيار من متعدد (نوّع بين أنواع mcq_*) 
     generationConfig: {
       responseMimeType: "application/json",
       responseSchema: SCHEMA,
-      maxOutputTokens: 24000,
+      maxOutputTokens: 40000,
       thinkingConfig: { thinkingLevel: "MEDIUM" },   // أدق في نواتج الأكواد
     },
   });
@@ -275,10 +323,14 @@ ${mcq} سؤال اختيار من متعدد (نوّع بين أنواع mcq_*) 
   // مراجعة تانية بتصلّح الغلط. لو فشلت أو الوقت ضاق (الدالة آخرها 150 ثانية) بنرجّع النسخة الأولى
   let reviewed = false;
   if (Date.now() - started < 75_000) {
-    const v = await callGemini(payload(REVIEW + rules, ask + "\n\n# الامتحان المطلوب مراجعته\n" + JSON.stringify(parsed)), 65_000, 1);
+    const notes = flaws(questions, lesson.body).map((f, i) => (f ? `- ${questions[i].question} ← ${f}` : "")).filter(Boolean).join("\n");
+    const v = await callGemini(payload(REVIEW + rules, ask + "\n\n# الامتحان المطلوب مراجعته\n" + JSON.stringify(parsed) + (notes ? "\n\n# مشاكل لقاها الفحص الآلي، لازم تتصلّح\n" + notes : "")), 65_000, 1);
     const better = v?.ok ? toRows(parse(await v.json().catch(() => null))) : [];
-    if (better.length >= questions.length) { questions = better; reviewed = true; }
+    if (better.length >= Math.min(count, questions.length)) { questions = better; reviewed = true; }
     console.log("quizgen review", v?.status ?? "no answer", "kept", better.length, "used", reviewed);
   }
+  questions = pick(questions, lesson.body, { mcq, tf, written });
+  console.log("quizgen final", questions.length, "flaws", flaws(questions, lesson.body).filter(Boolean).join(" ; "));
+  questions = questions.map(({ point: _p, source: _s, ...q }) => q);   // للفحص بس، مش بيتحفظوا
   return reply({ questions, reviewed, title: lesson.title });
 });
