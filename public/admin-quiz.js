@@ -30,6 +30,7 @@
   async function generate(curriculumId, count) {
     const { ok, d } = await quizgen({ curriculum_id: curriculumId, count });
     if (!ok || !Array.isArray(d.questions)) throw new Error(GEN_ERRORS[d.error] || 'ماقدرتش أعمل الأسئلة، جرّب تاني.');
+    if (d.reviewed === false || d.checked === false) toast('الأسئلة اتعملت، بس مراجعتها ما كملتش بسبب الضغط. راجعها بعينك أو جرّب تاني بعد دقيقة.', 'err');
     return d.questions;
   }
   // وصف الحصة من المنهج، أو نص فاضي لو التوليد فشل

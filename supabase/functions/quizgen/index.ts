@@ -1,4 +1,5 @@
 // دالة quizgen: بتولّد أسئلة امتحان لدرس من المنهج (جدول curriculum) بنظام المستر، بـ Google Gemini.
+// أربع أدوار، كل دور طلب لوحده بتعليماته: makePlan يقسم الدرس لأفكار ← writeExam يكتب ← reviewExam يصلّح ← solveExam يحل من غير ما يشوف الإجابات.
 // للأدمن بس. مابتحفظش حاجة: بترجّع الأسئلة، ولوحة التحكم هي اللي بتحفظها.
 // Secrets: GEMINI_API_KEY (نفس مفتاح الشات بوت). اختياري: QUIZ_MODEL.
 const env = (k: string, d = "") => Deno.env.get(k) ?? d;
@@ -119,6 +120,16 @@ const REVIEW = `إنت مراجع امتحانات دقيق جدًا. هتاخد
 لكل سؤال: حلّه بنفسك من الأول من غير ما تبص على الإجابة المكتوبة (الحساب والكود خطوة خطوة)، وبعدين قارن. صلّح أي إجابة أو شرح غلط، وأي حاجة مخالفة للقواعد اللي تحت. السؤال المكرر أو الضعيف أو صياغته مش بنظام المستر أو اللي من بره المذكرة شيله واكتب مكانه سؤال أحسن من نفس النوع على فكرة لسه ما اتسألتش. السؤال السليم سيبه زي ما هو. حافظ على نفس عدد كل نوع.
 
 `;
+const PLAN = `إنت مخطط امتحانات. شغلك التخطيط بس: ما تكتبش أسئلة. اقرا المذكرة اللي تحت من أولها لآخرها وطلّع منها قائمة الأفكار اللي ينفع يتسأل عنها.
+- كل فكرة معلومة واحدة مختلفة: تعريف، خطوة، سبب، استخدام، فرق، قاعدة، مثال، خطأ شائع، كود أو حساب.
+- غطّي كل أجزاء المذكرة بالترتيب، والأهم فالأهم.
+- المصطلح الواحد ييجي تعريفه مرة واحدة بس. ممنوع تعيد نفس الفكرة بكلام تاني عشان تكمّل العدد: لو الدرس صغير، القائمة القصيرة هي الصح.
+- point: اسم الفكرة في كلمتين لأربع كلمات يوضح المطلوب منها (زي "وظيفة append"، "الفرق بين النص والقائمة").
+- source: الجملة اللي فيها الفكرة، منسوخة بالحرف من المذكرة.`;
+const SOLVE = `إنت طالب متفوق بتحل امتحان على المذكرة اللي تحت. الإجابات المكتوبة مش معاك. حل كل سؤال من الأول بنفسك، والحساب والكود خطوة خطوة.
+- n: رقم السؤال.
+- answer: في الاختيار وصح وخطأ حرف الإجابة بس (أ أو ب أو ج أو د). في السؤال اللي من غير اختيارات: الناتج نفسه بس، زي ما بيتطبع.
+- لو مفيش اختيار صح، أو فيه أكتر من اختيار صح، أو السؤال ناقص: answer = "؟".`;
 const isSec1 = (grade: string) => /الأول الثانوي/.test(grade);
 
 const SCHEMA = {
@@ -146,6 +157,14 @@ const SCHEMA = {
   },
   required: ["questions"],
 };
+
+const STR = { type: "STRING" };
+const list = (name: string, properties: Record<string, unknown>) => ({
+  type: "OBJECT", required: [name],
+  properties: { [name]: { type: "ARRAY", items: { type: "OBJECT", properties, required: Object.keys(properties) } } },
+});
+const PLAN_SCHEMA = list("points", { point: STR, source: STR });
+const SOLVE_SCHEMA = list("answers", { n: { type: "INTEGER" }, answer: STR });
 
 // الموديل ساعات بيزود مسافة أول كل سطر بعد الأول، وده بيكسر كود بايثون
 export function fixIndent(code: string): string {
@@ -232,15 +251,45 @@ export function flaws(rows: any[], body: string): string[] {
     return "";
   });
 }
-// بنطلب أسئلة زيادة وناخد السليم الأول (حتى لو توزيع الأنواع اتغير سؤال أو اتنين)، والمشكوك فيه بس لو العدد نقص
-export function pick(rows: any[], body: string, want: { tf: number; written: number; mcq: number }): any[] {
+// السليم الأول (حتى لو توزيع الأنواع اتغير سؤال أو اتنين)، والمشكوك فيه بس لحد floor، والمكرر عمره ما بيدخل
+export function pick(rows: any[], body: string, want: { tf: number; written: number; mcq: number }, floor = want.tf + want.written + want.mcq): any[] {
   const bad = flaws(rows, body);
   const kind = (q: any) => (q.qtype === "true_false" ? "tf" : q.kind) as keyof typeof want;
   const total = want.tf + want.written + want.mcq, left = { ...want }, chosen = new Set<number>();
   for (const clean of [true, false]) for (const inShare of [true, false]) rows.forEach((q, i) => {
-    if (chosen.size < total && !chosen.has(i) && !bad[i] === clean && (!inShare || left[kind(q)] > 0)) { left[kind(q)]--; chosen.add(i); }
+    if (chosen.size < (clean ? total : floor) && !chosen.has(i) && !bad[i] === clean && !bad[i].startsWith("مكرر") && (!inShare || left[kind(q)] > 0)) { left[kind(q)]--; chosen.add(i); }
   });
   return rows.filter((_, i) => chosen.has(i));
+}
+
+// 5 صح أو خطأ + 7 مقالي + 8 اختيار لكل 20 (توزيع المستر)
+const split = (n: number) => { const tf = Math.round(n / 4), written = Math.round(n * 0.35); return { tf, written, mcq: n - tf - written }; };
+
+// خطة المخطط بعد التنضيف: من غير أفكار مكررة ولا أفكار مش من المذكرة
+export function cleanPlan(raw: unknown, body: string): { point: string; source: string }[] {
+  const memo = norm(body).replace(/\s+/g, ""), out: { point: string; source: string }[] = [];
+  for (const p of Array.isArray((raw as any)?.points) ? (raw as any).points : []) {
+    const point = String(p?.point ?? "").trim().slice(0, 120), source = String(p?.source ?? "").trim().slice(0, 400);
+    if (point && source && inMemo(source, memo) >= 0.8 && !out.some((o) => same(o.point, point))) out.push({ point, source });
+  }
+  return out;
+}
+
+// الأسئلة اللي ليها إجابة واحدة تتقارن أوتوماتيك
+const solvable = (q: any) => q.kind === "mcq" || q.qtype === "code_output_written";
+export const examSheet = (rows: any[]) => rows.map((q, i) => (solvable(q)
+  ? `${i + 1}. ${q.question}${q.code ? "\n" + q.code : ""}${(q.options ?? []).map((o: string, k: number) => `\n${LETTERS[k]}) ${o}`).join("")}` : "")).filter(Boolean).join("\n\n");
+// أرقام الأسئلة اللي حل الطالب طلع فيها غير الإجابة المكتوبة. السؤال اللي ما اتحلش بيتساب
+export function disagree(rows: any[], raw: unknown): number[] {
+  const flat = (t: string) => norm(t).replace(/[\s"'`]/g, "");
+  const answers = Array.isArray((raw as any)?.answers) ? (raw as any).answers : [];
+  return rows.map((q, i) => {
+    const a = String(answers.find((x: any) => Number(x?.n) === i + 1)?.answer ?? "").trim();
+    if (!a || !solvable(q)) return -1;
+    if (q.kind === "written") return flat(a) === flat(q.answer_text) ? -1 : i;
+    const at = q.options.indexOf(a);
+    return (at >= 0 ? at : LETTERS.indexOf(a.charAt(0))) === q.correct ? -1 : i;
+  }).filter((i) => i >= 0);
 }
 
 async function callGemini(payload: string, budget = 110_000): Promise<Response | null> {
@@ -303,56 +352,61 @@ Deno.serve(async (req) => {
     return reply({ description: desc.slice(0, 600), title: lesson.title });
   }
 
-  // توزيع المستر لكل 20 سؤال: 5 صح أو خطأ + 7 مقالي + 8 اختيار
   const sec1 = isSec1(lesson.grade);
   const old = await fetch(`${DB}/rest/v1/quiz_questions?select=question,lessons!inner(curriculum_id)&lessons.curriculum_id=eq.${id}&limit=60`, {
     headers: { apikey: SERVICE, Authorization: `Bearer ${SERVICE}` },
   }).then((r) => (r.ok ? r.json() : [])).catch(() => []);
   const avoid = old.length ? "\n\nالأسئلة دي محفوظة على نفس الدرس، ما تكررش فكرتها:\n" + old.map((q: any) => "- " + String(q.question).slice(0, 200)).join("\n") : "";
-  const tf = Math.round(count / 4), written = Math.round(count * 0.35), mcq = count - tf - written, codeMin = Math.max(1, Math.round(count / 5));
-  const more = { mcq: mcq + 3, tf: tf + 2, written: written + 2 }, all = count + 7;   // زيادة عشان نستبعد المكرر
-  const ask = `اكتب ${all} سؤال بالظبط على درس "${lesson.title}" (الوحدة ${lesson.unit} — ${lesson.grade}):
+  const text = `درس "${lesson.title}" (الوحدة ${lesson.unit} — ${lesson.grade})`, memo = "\n\n# المذكرة (الدرس)\n" + lesson.body;
+  const started = Date.now(), left = (until: number) => until - (Date.now() - started);   // الدالة آخرها 150 ثانية
+  const step = async (name: string, system: string, user: string, schema: unknown, thinkingLevel: string, budget: number) => {
+    const r = budget < 8000 ? null : await callGemini(JSON.stringify({
+      systemInstruction: { parts: [{ text: system }] },
+      contents: [{ role: "user", parts: [{ text: user }] }],
+      generationConfig: { responseMimeType: "application/json", responseSchema: schema, maxOutputTokens: 40000, thinkingConfig: { thinkingLevel } },
+    }), budget);
+    const d = await r?.json().catch(() => null);
+    let out: any = null;
+    try { out = JSON.parse((d?.candidates?.[0]?.content?.parts ?? []).filter((p: any) => !p.thought).map((p: any) => p.text ?? "").join("")); } catch { /* رد مقطوع */ }
+    console.log("quizgen", name, r?.status ?? "no answer", d?.error?.message ?? d?.candidates?.[0]?.finishReason ?? "", Math.round((Date.now() - started) / 1000) + "s");
+    return { status: r?.status ?? 503, out: r?.ok ? out : null };
+  };
+
+  // 1) المخطط: عدد الأسئلة على قد أفكار الدرس (لو فشل بنكمل من غير خطة)
+  const planned = await step("plan", PLAN + memo, `طلّع أفكار ${text}، بحد أقصى ${count + 7} فكرة.` + avoid, PLAN_SCHEMA, "LOW", 25_000);
+  const points = cleanPlan(planned.out, lesson.body);
+  const hasPlan = points.length >= 5, floor = Math.min(count, Math.max(5, Math.round(count * 0.75)));
+  const all = hasPlan ? Math.min(count + 7, Math.max(floor, points.length)) : count + 7;   // زيادة عشان نستبعد الضعيف
+  const want = split(Math.min(count, all)), more = split(all), codeMin = Math.max(1, Math.round(all / 5));
+
+  // 2) الكاتب
+  const ask = `اكتب ${all} سؤال بالظبط على ${text}:
 ${more.mcq} سؤال اختيار من متعدد (نوّع بين أنواع mcq_*) + ${more.tf} سؤال صح أو خطأ (true_false) + ${more.written} سؤال مقالي/كود مكتوب (short_* و code_output_written)، ${sec1
     ? `ومنهم ${codeMin} أسئلة حساب على الأقل (mcq_calculation أو code_output_written) لو الدرس فيه أرقام أو دوائر منطقية. لو مفيهوش، ما تستخدمش النوعين دول.`
-    : `ومنهم ${codeMin} أسئلة كود على الأقل لو الدرس فيه برمجة.`}` + avoid;
-  const rules = (sec1 ? SEC1 : PREP3) + QUALITY + "\n\n# المذكرة (الدرس)\n" + lesson.body;
-  const payload = (system: string, user: string) => JSON.stringify({
-    systemInstruction: { parts: [{ text: system }] },
-    contents: [{ role: "user", parts: [{ text: user }] }],
-    generationConfig: {
-      responseMimeType: "application/json",
-      responseSchema: SCHEMA,
-      maxOutputTokens: 40000,
-      thinkingConfig: { thinkingLevel: "MEDIUM" },   // أدق في نواتج الأكواد
-    },
-  });
-
-  const started = Date.now();
-  const r = await callGemini(payload(rules, ask));
-  if (!r || [429, 500, 503].includes(r.status)) return reply({ error: "busy" }, 429);
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) {
-    console.error("quizgen gemini", r.status, d?.error?.message);
-    return reply({ error: r.status === 401 || r.status === 403 ? "not_configured" : "failed" }, 502);
-  }
-  const parse = (x: any): unknown => {
-    try { return JSON.parse((x?.candidates?.[0]?.content?.parts ?? []).filter((p: any) => !p.thought).map((p: any) => p.text ?? "").join("")); } catch { return null; /* رد مقطوع */ }
-  };
-  const parsed = parse(d);
-  let questions = toRows(parsed);
-  console.log("quizgen kept", questions.length, "of", (parsed as any)?.questions?.length ?? 0, "finish", d.candidates?.[0]?.finishReason, "dropped", dropped.join(","));
+    : `ومنهم ${codeMin} أسئلة كود على الأقل لو الدرس فيه برمجة.`}` + avoid
+    + (hasPlan ? "\n\n# خطة الامتحان\nسؤال واحد لكل فكرة، وانسخ اسم الفكرة في point:\n" + points.map((p, i) => `${i + 1}. ${p.point} ← ${p.source}`).join("\n") : "");
+  const rules = (sec1 ? SEC1 : PREP3) + QUALITY + memo;
+  const draft = await step("write", rules, ask, SCHEMA, "MEDIUM", left(95_000));
+  if ([429, 500, 503].includes(draft.status)) return reply({ error: "busy" }, 429);
+  if (draft.status >= 400) return reply({ error: draft.status === 401 || draft.status === 403 ? "not_configured" : "failed" }, 502);
+  let questions = toRows(draft.out);
+  console.log("quizgen points", points.length, "asked", all, "kept", questions.length, "dropped", dropped.join(","));
   if (!questions.length) return reply({ error: "empty" }, 502);
-  // مراجعة تانية بتصلّح الغلط. لو فشلت أو الوقت ضاق (الدالة آخرها 150 ثانية) بنرجّع النسخة الأولى
-  let reviewed = false;
-  if (Date.now() - started < 75_000) {
-    const notes = flaws(questions, lesson.body).map((f, i) => (f ? `- ${questions[i].question} ← ${f}` : "")).filter(Boolean).join("\n");
-    const v = await callGemini(payload(REVIEW + rules, ask + "\n\n# الامتحان المطلوب مراجعته\n" + JSON.stringify(parsed) + (notes ? "\n\n# مشاكل لقاها الفحص الآلي، لازم تتصلّح\n" + notes : "")), 140_000 - (Date.now() - started));
-    const better = v?.ok ? toRows(parse(await v.json().catch(() => null))) : [];
-    if (better.length >= Math.min(count, questions.length)) { questions = better; reviewed = true; }
-    console.log("quizgen review", v?.status ?? "no answer", "kept", better.length, "used", reviewed);
-  }
-  questions = pick(questions, lesson.body, { mcq, tf, written });
-  console.log("quizgen final", questions.length, "flaws", flaws(questions, lesson.body).filter(Boolean).join(" ; "));
+
+  // 3) المراجع: بيصلّح، ولو فشل بنكمل بنسخة الكاتب
+  const notes = flaws(questions, lesson.body).map((f, i) => (f ? `- ${questions[i].question} ← ${f}` : "")).filter(Boolean).join("\n");
+  const fixed = toRows((await step("review", REVIEW + rules, ask + "\n\n# الامتحان المطلوب مراجعته\n" + JSON.stringify(draft.out) + (notes ? "\n\n# مشاكل لقاها الفحص الآلي، لازم تتصلّح\n" + notes : ""), SCHEMA, "MEDIUM", left(125_000))).out);
+  const reviewed = fixed.length >= Math.min(want.tf + want.written + want.mcq, questions.length);
+  if (reviewed) questions = fixed;
+
+  // 4) اللي بيحل: أي سؤال حله طلع مختلف بيتشال
+  const solved = (await step("solve", SOLVE + memo, "# الامتحان\n" + examSheet(questions), SOLVE_SCHEMA, "MEDIUM", left(143_000))).out;
+  const checked = Array.isArray(solved?.answers) && solved.answers.length > 0;
+  const wrong = disagree(questions, solved);
+  if (wrong.length) console.log("quizgen disagree", wrong.map((i) => questions[i].question).join(" ; "));
+  questions = pick(questions.filter((_, i) => !wrong.includes(i)), lesson.body, want, Math.min(floor, want.tf + want.written + want.mcq));
+  console.log("quizgen final", questions.length, "reviewed", reviewed, "checked", checked, "flaws", flaws(questions, lesson.body).filter(Boolean).join(" ; "));
+  if (!questions.length) return reply({ error: "empty" }, 502);
   questions = questions.map(({ point: _p, source: _s, ...q }) => q);   // للفحص بس، مش بيتحفظوا
-  return reply({ questions, reviewed, title: lesson.title });
+  return reply({ questions, reviewed, checked, title: lesson.title });
 });
