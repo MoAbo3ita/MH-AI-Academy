@@ -71,7 +71,7 @@ const SEC1 = `إنت بتكتب أسئلة امتحان لمنهج "البرمج
 9. لا تكرر نفس الفكرة بأرقام مختلفة، ونوّع بين المستويات: تذكر، فهم، تطبيق.
 10. كل سؤال له شرح مبسط بالعامية المصرية الخفيفة في سطر أو سطرين يوضح ليه الإجابة دي صح (من غير ما تذكر حرف الاختيار)، ولو فيه حساب يوضح خطواته.
 11. في الأسئلة المقالية: الإجابة النموذجية مختصرة ومطابقة لمحتوى الدرس.
-12. المنهج ده مفيهوش بايثون: والعملي (JavaScript) خلص امتحانه: ما تكتبش أسئلة كود خالص، وسيب code فاضي.
+12. المنهج ده مفيهوش بايثون، والعملي (JavaScript) خلص امتحانه: ما تكتبش أسئلة كود خالص، وسيب code فاضي.
 13. السؤال نص بس: ما تقولش "في الشكل التالي" أو "الصورة"، ووصف الدائرة المنطقية بالكلام أو بمعادلة مثل X = NOT (A AND B).
 14. المترادفات دي معناها واحد، فماينفعش واحد منهم يبقى اختيار غلط قدام التاني: التوافر = التوافرية، المتمم = المكمل، جدول الصواب = جدول الحقيقة، أخذ العينات = المعاينة، التقدير الرقمي = التكميم، تمثيل البيانات بصريًا = التصور (Visualization)، التلصص = التجسس المباشر، الذاكرة الثانوية = التخزين الثانوي.
 15. ما تسألش عن عدد بتات ASCII، ولا عن تاريخ بداية مدة حماية العلامة التجارية (تسجيل ولا تقديم).
@@ -95,6 +95,20 @@ const SEC1 = `إنت بتكتب أسئلة امتحان لمنهج "البرمج
 - true_false: "زيادة دقة الصورة (Resolution) لا تؤثر على حجم الملف." الإجابة ب. الشرح: "التصحيح: زيادة الدقة بتزود حجم الملف، لأن عدد البكسلات بيزيد."
 - short_definition: "اكتب المصطلح العلمي: أصغر عنصر في الصورة المعروضة على الشاشة." answer_text: "البكسل (Pixel)".
 - code_output_written: "حوّل العدد الثنائي 1101 إلى النظام العشري. اكتب الناتج فقط." answer_text: "13".`;
+// قواعد الجودة للصفين (من مراجعة أول 60 سؤال طلعوا من الدالة)
+const QUALITY = `
+## قواعد الجودة (أهم حاجة)
+- كل فكرة أو مصطلح يكون إجابة لسؤال واحد بس في الامتحان كله. لو الدرس صغير، اسأل عن نفس الفكرة من زاوية مختلفة تمامًا (تعريف مرة، وموقف مرة).
+- غطّي كل أجزاء الدرس من أوله لآخره، مش أول جزء بس.
+- ممنوع أي مصطلح أو اسم مش مكتوب في المذكرة، حتى في الاختيارات الغلط والشرح.
+- الاختيارات الأربعة من نفس النوع وقريبين في الطول، وكل اختيار غلط يقع فيه طالب مذاكرش كويس. ممنوع "كل ما سبق" و"لا شيء مما سبق"، وممنوع كلام ملوش معنى في السؤال.
+- مفيش سؤال نصه أو اختياراته بتكشف إجابة سؤال تاني، ولا سؤال ينفع له إجابتين.
+- code_output_written بيتصحح بالحرف: السؤال لازم يحدد الشكل بالظبط (مثلًا: "اكتب الناتج في 4 خانات").
+- الشرح يقول السبب نفسه، مش يعيد الإجابة، ويوضح الفرق عن أقرب اختيار غلط لو في لخبطة مشهورة.`;
+const REVIEW = `إنت مراجع امتحانات دقيق جدًا. هتاخد امتحان مكتوب على المذكرة اللي تحت، وترجّعه كله بعد التصليح بنفس شكل JSON.
+لكل سؤال: حلّه بنفسك من الأول من غير ما تبص على الإجابة المكتوبة (الحساب والكود خطوة خطوة)، وبعدين قارن. صلّح أي إجابة أو شرح غلط، وأي حاجة مخالفة للقواعد اللي تحت. السؤال المكرر أو الضعيف أو اللي من بره المذكرة شيله واكتب مكانه سؤال أحسن من نفس النوع. السؤال السليم سيبه زي ما هو. حافظ على نفس عدد كل نوع.
+
+`;
 const isSec1 = (grade: string) => /الأول الثانوي/.test(grade);
 
 const SCHEMA = {
@@ -162,15 +176,15 @@ export function toRows(raw: unknown): any[] {
   return out;
 }
 
-async function callGemini(payload: string): Promise<Response | null> {
+async function callGemini(payload: string, timeout = 110_000, attempts = 2): Promise<Response | null> {
   let r: Response | null = null;
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < attempts; attempt++) {
     if (attempt) await new Promise((ok) => setTimeout(ok, 2000));
     try {
       r = await fetch(`${GEMINI}/v1beta/models/${MODEL}:generateContent`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": env("GEMINI_API_KEY") },
-        signal: AbortSignal.timeout(110_000),
+        signal: AbortSignal.timeout(timeout),
         body: payload,
       });
     } catch (e) {
@@ -231,9 +245,10 @@ Deno.serve(async (req) => {
 ${mcq} سؤال اختيار من متعدد (نوّع بين أنواع mcq_*) + ${tf} سؤال صح أو خطأ (true_false) + ${written} سؤال مقالي/كود مكتوب (short_* و code_output_written)، ${sec1
     ? `ومنهم ${codeMin} أسئلة حساب على الأقل (mcq_calculation أو code_output_written) لو الدرس فيه أرقام أو دوائر منطقية. لو مفيهوش، ما تستخدمش النوعين دول.`
     : `ومنهم ${codeMin} أسئلة كود على الأقل لو الدرس فيه برمجة.`}` + avoid;
-  const payload = JSON.stringify({
-    systemInstruction: { parts: [{ text: (sec1 ? SEC1 : PREP3) + "\n\n# المذكرة (الدرس)\n" + lesson.body }] },
-    contents: [{ role: "user", parts: [{ text: ask }] }],
+  const rules = (sec1 ? SEC1 : PREP3) + QUALITY + "\n\n# المذكرة (الدرس)\n" + lesson.body;
+  const payload = (system: string, user: string) => JSON.stringify({
+    systemInstruction: { parts: [{ text: system }] },
+    contents: [{ role: "user", parts: [{ text: user }] }],
     generationConfig: {
       responseMimeType: "application/json",
       responseSchema: SCHEMA,
@@ -242,18 +257,28 @@ ${mcq} سؤال اختيار من متعدد (نوّع بين أنواع mcq_*) 
     },
   });
 
-  const r = await callGemini(payload);
+  const started = Date.now();
+  const r = await callGemini(payload(rules, ask));
   if (!r || [429, 500, 503].includes(r.status)) return reply({ error: "busy" }, 429);
   const d = await r.json().catch(() => ({}));
   if (!r.ok) {
     console.error("quizgen gemini", r.status, d?.error?.message);
     return reply({ error: r.status === 401 || r.status === 403 ? "not_configured" : "failed" }, 502);
   }
-  const text = (d.candidates?.[0]?.content?.parts ?? []).filter((p: any) => !p.thought).map((p: any) => p.text ?? "").join("");
-  let parsed: unknown = null;
-  try { parsed = JSON.parse(text); } catch { /* رد مقطوع */ }
-  const questions = toRows(parsed);
+  const parse = (x: any): unknown => {
+    try { return JSON.parse((x?.candidates?.[0]?.content?.parts ?? []).filter((p: any) => !p.thought).map((p: any) => p.text ?? "").join("")); } catch { return null; /* رد مقطوع */ }
+  };
+  const parsed = parse(d);
+  let questions = toRows(parsed);
   console.log("quizgen kept", questions.length, "of", (parsed as any)?.questions?.length ?? 0, "finish", d.candidates?.[0]?.finishReason, "dropped", dropped.join(","));
   if (!questions.length) return reply({ error: "empty" }, 502);
-  return reply({ questions, title: lesson.title });
+  // مراجعة تانية بتصلّح الغلط. لو فشلت أو الوقت ضاق (الدالة آخرها 150 ثانية) بنرجّع النسخة الأولى
+  let reviewed = false;
+  if (Date.now() - started < 75_000) {
+    const v = await callGemini(payload(REVIEW + rules, ask + "\n\n# الامتحان المطلوب مراجعته\n" + JSON.stringify(parsed)), 65_000, 1);
+    const better = v?.ok ? toRows(parse(await v.json().catch(() => null))) : [];
+    if (better.length >= questions.length) { questions = better; reviewed = true; }
+    console.log("quizgen review", v?.status ?? "no answer", "kept", better.length, "used", reviewed);
+  }
+  return reply({ questions, reviewed, title: lesson.title });
 });
