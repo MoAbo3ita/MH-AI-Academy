@@ -34,7 +34,7 @@ const PREP3 = `إنت بتكتب أسئلة امتحان لمنهج "الكمب�
 9. نوّع بين المستويات: تذكر، فهم، تطبيق.
 10. كل سؤال له شرح مبسط بالعامية المصرية الخفيفة في سطر أو سطرين يوضح ليه الإجابة دي صح (من غير ما تذكر حرف الاختيار).
 11. في الأسئلة المقالية: الإجابة النموذجية مختصرة ومطابقة لنص المذكرة.
-12. الكود يتكتب في حقل code لوحده (مش جوه نص السؤال)، والأسئلة اللي مفيهاش كود سيب code فاضي.
+12. الكود يتكتب في حقل code لوحده (مش جوه نص السؤال)، كل أمر في سطر بمسافاته البادئة، وممنوع الفاصلة المنقوطة (;) أو كتابة الدالة كلها في سطر واحد، والأسئلة اللي مفيهاش كود سيب code فاضي.
 13. في المذكرة ممكن تلاقي حروف عربي متقطعة بمسافات (زي "التف كير")؛ اقراها صح واكتبها صح.
 ## الأنواع
 - mcq_concept: اختيار – مفهوم أو تعريف.
@@ -147,6 +147,12 @@ const SCHEMA = {
   required: ["questions"],
 };
 
+// الموديل ساعات بيزود مسافة أول كل سطر بعد الأول، وده بيكسر كود بايثون
+export function fixIndent(code: string): string {
+  const [first, ...rest] = code.split("\n").map((l) => l.trimEnd());
+  const shifted = rest.length > 0 && !/^\s/.test(first) && rest.every((l) => !l || l.startsWith(" ")) && rest.some((l) => /^ \S/.test(l));
+  return [first, ...(shifted ? rest.map((l) => l.slice(1)) : rest)].join("\n");
+}
 // بنحوّل رد Gemini لصفوف جاهزة لجدول quiz_questions، ونرمي أي سؤال شكله غلط
 export const dropped: string[] = [];   // للسجل: أنواع الأسئلة اللي اترمت
 export function toRows(raw: unknown): any[] {
@@ -157,8 +163,9 @@ export function toRows(raw: unknown): any[] {
   dropped.length = 0;
   for (const q of list) {
     const type = s(q?.type, 40), question = s(q?.question, 1000), explanation = s(q?.explanation, 1500);
-    const base = { qtype: type, level: s(q?.level, 20), question, code: s(q?.code, 3000), explanation, point: s(q?.point, 200), source: s(q?.source, 600) };
+    const base = { qtype: type, level: s(q?.level, 20), question, code: fixIndent(s(q?.code, 3000)), explanation, point: s(q?.point, 200), source: s(q?.source, 600) };
     if (question.length < 2) continue;
+    if (/;|^\s*def .*:[ \t]*\S/m.test(base.code)) { dropped.push(type + ":code"); continue; }   // كود متلخبط في سطر واحد: ناتجه بيبقى غير الإجابة
     if (MCQ_TYPES.includes(type)) {
       const options = Array.isArray(q.options) ? q.options.map((o: unknown) => s(o, 500).replace(/^(هـ|[أبجدو])[\)\-.:]\s*/, "")).filter(Boolean) : [];
       const ans = s(q.answer, 500).replace(/^(هـ|[أبجدو])[\)\-.:]\s+.*/, "$1");
@@ -203,24 +210,25 @@ const same = (a: string, b: string) => {
 const FILLER = new Set("اكتب المصطلح العلمي التاليه التالي ماذا تعني يعني تسمي يسمي يقصد المقصود الذي التي علي هذه تستخدم يستخدم وظيفه الكلمه المفتاحيه لغه بايثون python برنامج عرف اذكر صحيحه خاطئه".split(" ").map((w) => stem(norm(w))));
 const fact = (q: any, answer: string) => new Set(words(q.question + " " + answer).map(stem).filter((w) => !FILLER.has(w)));
 const within = (a: Set<string>, b: Set<string>) => { let both = 0; for (const w of a) if (b.has(w)) both++; const n = Math.min(a.size, b.size); return n >= 2 && both / n >= 0.75; };
-const SLANG = /(^|[\s(«])(بي(?!ن([\s:،.]|$)|ان|ئ|ت|ع|كسل)[\u0621-\u064A]{3,}|اللي|عشان|مش|لوحده|لوحدها|فلوس)(?=$|[\s،.:)»؟])/;
+const SLANG = /(^|[\s(«])(بي(?!ن([\s:،.]|$)|ان|ئ|ت|ع|كسل)[\u0621-\u064A]{3,}|بتست[\u0621-\u064A]+|[بو]تطلع|اللي|عشان|مش|لوحده|لوحدها|فلوس)(?=$|[\s،.:)»؟])/;
 // بيرجّع سبب المشكلة في كل سؤال، أو "" لو سليم
 export function flaws(rows: any[], body: string): string[] {
   const memo = norm(body).replace(/\s+/g, "");
   const seen: any[] = [];
   return rows.map((q) => {
-    const calc = /code|calculation|error/.test(q.qtype);
+    const calc = /code|calculation/.test(q.qtype) || !!q.code;
     const answer = /true_false|judgment/.test(q.qtype) ? "" : q.kind === "mcq" ? q.options[q.correct] : q.answer_text;
+    const term = answer.replace(/\([^)]*\)/g, "");   // المصطلح من غير الإنجليزي اللي بين قوسين
     const foreign = calc ? undefined : (q.options ?? []).find((o: string) => (norm(o).match(/[a-z]{3,}/g) ?? []).some((w) => !memo.includes(w)));
     const f = fact(q, answer);
-    const twin = seen.find((p) => (!calc && !p.calc && within(f, p.f)) || (q.point && same(p.point, q.point)) || (!q.code && !p.code && same(p.question, q.question)) || (!calc && !p.calc && words(answer).length > 0 && same(p.answer, answer)));
+    const twin = seen.find((p) => (!calc && !p.calc && within(f, p.f)) || (q.point && same(p.point, q.point)) || (!q.code && !p.code && same(p.question, q.question)) || (!calc && !p.calc && words(term).length > 0 && same(p.term, term)));
     if (twin) return `مكرر مع: ${twin.question}`;
     if (SLANG.test([q.question, ...(q.options ?? []), calc ? "" : q.answer_text].join(" "))) return "صياغة عامية، اكتبها بالفصحى";
     if (!q.explanation) return "من غير شرح";
     if (q.kind === "mcq" && q.qtype !== "true_false" && q.options.length !== 4) return "الاختيارات مش 4";
     if (foreign) return `اختيار مش من المنهج: ${foreign}`;
     if (!q.source || inMemo(q.source, memo) < 0.8) return "الجملة اللي بتثبته مش في المذكرة";
-    seen.push({ ...q, answer, calc, f });
+    seen.push({ ...q, term, calc, f });
     return "";
   });
 }
