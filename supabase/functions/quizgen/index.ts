@@ -107,6 +107,8 @@ const QUALITY = `
 - لو أفكار الدرس قليلة: اسأل عن مثال أو سبب أو استخدام أو خطوة مكتوبة في المذكرة، مش عن نفس التعريف بكلام تاني.
 - مفيش سؤال بيكشف إجابة سؤال تاني، ولا سؤال ينفع له إجابتين.
 ## الصياغة (نظام ملفات المستر)
+- المذكرة فيها كلام بالعامية: خد منها المعلومة، واكتب السؤال والاختيارات والإجابة بالفصحى (مثلًا "بيلزق في الملفات" تبقى "يلتصق بالملفات"). العامية في الشرح بس.
+- كل سؤال ليه شرح، حتى المقالي. وكل اختيار من متعدد ليه 4 اختيارات، حتى mcq_judgment (صح مع سبب، وخطأ مع سبب).
 - سؤال قصير ومباشر، جملة واحدة، بالفصحى البسيطة، زي الأمثلة المعتمدة بالظبط. ممنوع الحشو زي "أي من الأمثلة التالية يعد تطبيقًا مباشرًا لمبدأ" أو "النتيجة الرياضية البرمجية" أو "احكم على العبارة التالية".
 - صيغ معتمدة: "… يُسمى:"، "يُقصد بـ …:"، "أي مما يلي يُعد مثالًا على …؟"، "ما المصطلح الذي يعبر عن …؟"، "ما الفرق بين … و …؟"، "علّل: …"، "قارن بين … و … من حيث …"، "اذكر …"، "عرّف …".
 - أي سؤال ناتج كود نصه: "ما النتيجة المتوقعة للكود التالي؟"، واكتشاف الخطأ: "ما الخطأ في الكود التالي؟". وسؤال mcq_judgment هو العبارة نفسها بين «» بس.
@@ -189,7 +191,7 @@ export function toRows(raw: unknown): any[] {
 // ---- فحص بالكود: التكرار، والكلام اللي مش من المنهج ----
 const norm = (t: string) => t.toLowerCase().normalize("NFKC").replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه");
 const words = (t: string) => norm(t).match(/[a-z]{2,}|[\u0621-\u064A]{3,}/g) ?? [];
-const stem = (w: string) => { const x = w.replace(/^(وال|بال|كال|فال|لل|ال)/, ""); return x.length >= 3 ? x : w; };
+const stem = (w: string) => { const x = w.replace(/^(وال|بال|كال|فال|لل|ال|ل(?=.{4}))/, ""); return x.length >= 3 ? x : w; };
 // نسبة كلام النص الموجود في المذكرة (من غير مسافات، لأن حروف المذكرة ساعات متقطعة)
 const inMemo = (t: string, memo: string) => { const w = words(t); return w.length ? w.filter((x) => memo.includes(stem(x))).length / w.length : 1; };
 const same = (a: string, b: string) => {
@@ -197,41 +199,53 @@ const same = (a: string, b: string) => {
   let both = 0; for (const w of x) if (y.has(w)) both++;
   return x.size > 0 && both / Math.max(1, new Set([...x, ...y]).size) >= 0.6;
 };
+// السؤال مع إجابته من غير كلام الصيغة الثابتة: لو معظم كلام واحد جوه التاني يبقوا نفس المعلومة
+const FILLER = new Set("اكتب المصطلح العلمي التاليه التالي ماذا تعني يعني تسمي يسمي يقصد المقصود الذي التي علي هذه تستخدم يستخدم وظيفه الكلمه المفتاحيه لغه بايثون python برنامج عرف اذكر صحيحه خاطئه".split(" ").map((w) => stem(norm(w))));
+const fact = (q: any, answer: string) => new Set(words(q.question + " " + answer).map(stem).filter((w) => !FILLER.has(w)));
+const within = (a: Set<string>, b: Set<string>) => { let both = 0; for (const w of a) if (b.has(w)) both++; const n = Math.min(a.size, b.size); return n >= 2 && both / n >= 0.75; };
+const SLANG = /(^|[\s(«])(بي(?!ن([\s:،.]|$)|ان|ئ|ت|ع|كسل)[\u0621-\u064A]{3,}|اللي|عشان|مش|لوحده|لوحدها|فلوس)(?=$|[\s،.:)»؟])/;
 // بيرجّع سبب المشكلة في كل سؤال، أو "" لو سليم
 export function flaws(rows: any[], body: string): string[] {
   const memo = norm(body).replace(/\s+/g, "");
   const seen: any[] = [];
   return rows.map((q) => {
     const calc = /code|calculation|error/.test(q.qtype);
-    const answer = q.qtype === "true_false" ? "" : q.kind === "mcq" ? q.options[q.correct] : q.answer_text;
+    const answer = /true_false|judgment/.test(q.qtype) ? "" : q.kind === "mcq" ? q.options[q.correct] : q.answer_text;
     const foreign = calc ? undefined : (q.options ?? []).find((o: string) => (norm(o).match(/[a-z]{3,}/g) ?? []).some((w) => !memo.includes(w)));
-    const twin = seen.find((p) => (q.point && same(p.point, q.point)) || (!q.code && !p.code && same(p.question, q.question)) || (!calc && !p.calc && words(answer).length > 0 && same(p.answer, answer)));
+    const f = fact(q, answer);
+    const twin = seen.find((p) => (!calc && !p.calc && within(f, p.f)) || (q.point && same(p.point, q.point)) || (!q.code && !p.code && same(p.question, q.question)) || (!calc && !p.calc && words(answer).length > 0 && same(p.answer, answer)));
     if (twin) return `مكرر مع: ${twin.question}`;
+    if (SLANG.test([q.question, ...(q.options ?? []), calc ? "" : q.answer_text].join(" "))) return "صياغة عامية، اكتبها بالفصحى";
+    if (!q.explanation) return "من غير شرح";
+    if (q.kind === "mcq" && q.qtype !== "true_false" && q.options.length !== 4) return "الاختيارات مش 4";
     if (foreign) return `اختيار مش من المنهج: ${foreign}`;
     if (!q.source || inMemo(q.source, memo) < 0.8) return "الجملة اللي بتثبته مش في المذكرة";
-    seen.push({ ...q, answer, calc });
+    seen.push({ ...q, answer, calc, f });
     return "";
   });
 }
-// بنطلب أسئلة زيادة وناخد السليم الأول، والمشكوك فيه بس لو العدد نقص
+// بنطلب أسئلة زيادة وناخد السليم الأول (حتى لو توزيع الأنواع اتغير سؤال أو اتنين)، والمشكوك فيه بس لو العدد نقص
 export function pick(rows: any[], body: string, want: { tf: number; written: number; mcq: number }): any[] {
   const bad = flaws(rows, body);
   const kind = (q: any) => (q.qtype === "true_false" ? "tf" : q.kind) as keyof typeof want;
   const total = want.tf + want.written + want.mcq, left = { ...want }, chosen = new Set<number>();
-  for (const clean of [true, false]) rows.forEach((q, i) => { if (!chosen.has(i) && !bad[i] === clean && left[kind(q)] > 0) { left[kind(q)]--; chosen.add(i); } });
-  for (const clean of [true, false]) rows.forEach((q, i) => { if (!chosen.has(i) && !bad[i] === clean && chosen.size < total) chosen.add(i); });
+  for (const clean of [true, false]) for (const inShare of [true, false]) rows.forEach((q, i) => {
+    if (chosen.size < total && !chosen.has(i) && !bad[i] === clean && (!inShare || left[kind(q)] > 0)) { left[kind(q)]--; chosen.add(i); }
+  });
   return rows.filter((_, i) => chosen.has(i));
 }
 
-async function callGemini(payload: string, timeout = 110_000, attempts = 2): Promise<Response | null> {
+async function callGemini(payload: string, budget = 110_000): Promise<Response | null> {
   let r: Response | null = null;
-  for (let attempt = 0; attempt < attempts; attempt++) {
-    if (attempt) await new Promise((ok) => setTimeout(ok, 2000));
+  const end = Date.now() + budget;   // الوقت للمحاولات كلها، مش لكل واحدة
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) await new Promise((ok) => setTimeout(ok, 2000 * attempt));
+    if (end - Date.now() < 5000) break;
     try {
       r = await fetch(`${GEMINI}/v1beta/models/${MODEL}:generateContent`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": env("GEMINI_API_KEY") },
-        signal: AbortSignal.timeout(timeout),
+        signal: AbortSignal.timeout(end - Date.now()),
         body: payload,
       });
     } catch (e) {
@@ -324,7 +338,7 @@ ${more.mcq} سؤال اختيار من متعدد (نوّع بين أنواع mc
   let reviewed = false;
   if (Date.now() - started < 75_000) {
     const notes = flaws(questions, lesson.body).map((f, i) => (f ? `- ${questions[i].question} ← ${f}` : "")).filter(Boolean).join("\n");
-    const v = await callGemini(payload(REVIEW + rules, ask + "\n\n# الامتحان المطلوب مراجعته\n" + JSON.stringify(parsed) + (notes ? "\n\n# مشاكل لقاها الفحص الآلي، لازم تتصلّح\n" + notes : "")), 65_000, 1);
+    const v = await callGemini(payload(REVIEW + rules, ask + "\n\n# الامتحان المطلوب مراجعته\n" + JSON.stringify(parsed) + (notes ? "\n\n# مشاكل لقاها الفحص الآلي، لازم تتصلّح\n" + notes : "")), 140_000 - (Date.now() - started));
     const better = v?.ok ? toRows(parse(await v.json().catch(() => null))) : [];
     if (better.length >= Math.min(count, questions.length)) { questions = better; reviewed = true; }
     console.log("quizgen review", v?.status ?? "no answer", "kept", better.length, "used", reviewed);
