@@ -38,17 +38,19 @@
     confirm: ['تسجيل الدخول', 'login.html', '📧 اتعملك حساب على المنصة. افتح الإيميل وأكّد حسابك، وبعدها سجّل دخول بالإيميل وكلمة المرور.'],
     exists: ['تسجيل الدخول', 'login.html', 'الإيميل ده عنده حساب على المنصة من قبل. سجّل دخول بيه.']
   };
-  function renderSuccess(grade, already, acct) {
+  function renderSuccess(grade, already, acct, email) {
     const link = groupLink(grade), [label, href, note] = ACCOUNT[acct];
     view(card(
       h('div', { class: 'reg-ok', 'aria-hidden': 'true' }, '✓'),
       h('h2', { class: 'reg-title', text: already ? 'أنت مسجّل بالفعل' : 'تم تسجيل بياناتك بنجاح' }),
       h('p', { class: 'reg-lead', text: already ? 'بياناتك عندنا من قبل. يمكنك الانضمام إلى جروب الواتساب الخاص بصفك.' : 'شكرًا لتسجيلك في MH AI Academy. انضم الآن إلى جروب الواتساب الخاص بصفك لتصلك مواعيد الحصص والواجبات.' }),
+      already && acct === 'exists' ? null : M.mailNote(email),   // مسجّل وعنده حساب من قبل: مفيش رسالة جديدة
       h('div', { class: 'pf-actions', style: 'justify-content:center' },
         link ? h('a', { class: 'btn btn-whatsapp btn-glow', href: link, target: '_blank', rel: 'noopener noreferrer' }, h('img', { src: 'assets/icons/whatsapp.svg', alt: '', width: '20', height: '20' }), 'انضم لجروب ' + grade) : waBtn('تواصل معنا'),
         h('a', { class: 'pf-btn', href }, label),
         h('a', { class: 'pf-btn ghost', href: 'index.html' }, 'الرئيسية')),
       h('p', { class: 'reg-lead', text: note })));
+    scrollTo(0, 0);   // على الموبايل الصفحة بتبقى نازلة عند الزرار، فالنتيجة ما كانتش بتبان
   }
 
   function renderRegistration() {
@@ -58,14 +60,15 @@
     const grade = h('select', { class: 'form-input' }, gradeOptions(GRADES, 'اختر الصف الدراسي'));
     const email = h('input', { class: 'form-input', type: 'email', dir: 'ltr', maxlength: '120', autocomplete: 'email', placeholder: 'example@gmail.com' });
     const pass = h('input', { class: 'form-input', type: 'password', dir: 'ltr', minlength: '8', maxlength: '72', autocomplete: 'new-password', placeholder: '8 حروف أو أرقام على الأقل' });
+    const consent = M.consentBoxes();
     const hp = h('input', { type: 'text', tabindex: '-1', autocomplete: 'off', name: 'website', id: 'website' });
     const form = makeForm([
       field('الاسم بالكامل', name), field('رقم هاتف الطالب', phone), field('رقم ولي الأمر (إجباري)', parent, 'لازم رقم صحيح من 11 رقم — هنتواصل معاه بخصوص متابعة مستواك.'),
       field('الصف الدراسي', grade), field('الإيميل (إجباري)', email, 'هيوصلك عليه تأكيد التسجيل وأي تحديثات.'), field('كلمة المرور (إجباري)', pass, 'هتدخل بيها على المنصة بالإيميل ده عشان تتفرج على الحصص.'),
-      h('div', { class: 'hp-field', 'aria-hidden': 'true' }, h('label', { for: 'website', text: 'اترك هذا الحقل فارغًا' }), hp)], 'سجّل الآن', async (status) => {
+      h('div', { class: 'hp-field', 'aria-hidden': 'true' }, h('label', { for: 'website', text: 'اترك هذا الحقل فارغًا' }), hp), consent.el], 'سجّل الآن', async (status) => {
       if (hp.value) return; // Honeypot
       const v = { full_name: name.value.trim(), phone: phone.value, parent_phone: parent.value, grade: grade.value, email: M.cleanEmail(email.value), password: pass.value };
-      M.checkSignup(v);
+      M.checkSignup(v); consent.check();
       status('جارٍ التسجيل…');
       // الطالب بيتعمله حساب كمان، عشان يظهر في «الطلاب» والأدمن يقدر يديله اشتراك
       const su = await M.signUp(v);
@@ -74,11 +77,10 @@
       const acct = exists ? 'exists' : su.data && su.data.session ? 'in' : 'confirm';
       const { password, ...row } = v;   // كلمة المرور للحساب بس، ما بتتخزنش مع التسجيل
       const { error } = await sb.from('registrations').insert(row);
-      if (!error || error.code === '23505') return renderSuccess(v.grade, !!error, acct);   // 23505: نفس الرقم والصف مسجّل قبل كده
+      if (!error || error.code === '23505') return renderSuccess(v.grade, !!error, acct, v.email);   // 23505: نفس الرقم والصف مسجّل قبل كده
       if (error.code !== '42501') throw error;
       toast('التسجيل اتغيّر حاليًا. جارٍ تحديث الصفحة…', 'err'); await init();   // الأدمن قفل التسجيل أثناء ما كان الطالب بيملأ النموذج
     });
-    form.append(h('p', { class: 'form-note', text: 'نستخدم بياناتك فقط للتواصل معك بخصوص الاشتراك.' }));
     view(heading('سجّل', 'الآن', 'املأ البيانات التالية، وبعد نجاح التسجيل هيظهر لك جروب الواتساب الخاص بصفك.'), card(form));
   }
 

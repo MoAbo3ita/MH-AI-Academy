@@ -173,3 +173,11 @@ textarea.form-input { min-height: 90px; resize: vertical; }
 .pf-explain.ok { border-color: rgba(74,222,128,.45); } .pf-explain.bad { border-color: rgba(248,113,113,.45); }
 /* مكان محجوز لحد ما النموذج يتحمّل، عشان الفوتر ماينطّش */
 #registerRoot:has(> .pf-loading) { min-height: 100vh; }
+
+/* موافقات التسجيل والدفع */
+.pf-consent { display: flex; align-items: flex-start; gap: .65rem; margin-bottom: .9rem; cursor: pointer; font-size: var(--fs-sm); font-weight: 600; line-height: 1.8; color: var(--text-secondary); }
+.pf-consent input { flex: none; width: 22px; height: 22px; margin-top: .15rem; accent-color: var(--color-accent); }
+.pf-refund { margin: .9rem 0 0; font-size: var(--fs-sm); }
+.pf-legal { color: var(--text-secondary); font-weight: 600; line-height: 1.95; }
+.pf-legal h4 { margin: 1.2rem 0 .3rem; font-size: var(--fs-base); font-weight: 800; color: var(--text-primary); }
+.pf-legal ul { list-style: disc; padding-inline-start: 1.3rem; }

@@ -30,6 +30,7 @@
   const passwordChanged = () => { say('تم تغيير كلمة المرور ✅', 'ok'); setTimeout(() => location.replace(nextPage()), 700); };
 
   $$('#authTabs .pf-tab').forEach((t) => t.addEventListener('click', () => show(t.dataset.tab)));
+  const consent = M.consentBoxes(); $('button[type=submit]', forms.signup).before(consent.el);
   M.digitsOnly($('#suPhone')); M.digitsOnly($('#suParent'));
   $('#toForgot').addEventListener('click', () => show('forgot'));
   $('#backLogin').addEventListener('click', () => show('login'));
@@ -63,10 +64,11 @@
 
   onSubmit('signup', async () => {
     const v = { full_name: $('#suName').value.trim(), phone: $('#suPhone').value, parent_phone: $('#suParent').value, grade: $('#suGrade').value, email: cleanEmail($('#suEmail').value), password: $('#suPass').value };
-    M.checkSignup(v);
+    M.checkSignup(v); consent.check();
     const data = must(await M.signUp(v));
-    if (data.session) { say('تم إنشاء الحساب ✅', 'ok'); location.replace(nextPage()); }
-    else say('تم إنشاء الحساب. افتح الإيميل وأكّد حسابك ثم سجّل دخول.', 'ok');
+    $('#authTabs').remove();
+    forms.signup.replaceChildren(M.mailNote(v.email), M.h('a', { class: 'pf-btn', style: 'width:100%', href: data.session ? nextPage() : 'login.html' }, data.session ? 'كمّل' : 'تسجيل الدخول'));
+    say(data.session ? 'تم إنشاء الحساب ✅' : 'تم إنشاء الحساب. افتح الإيميل وأكّد حسابك ثم سجّل دخول.', 'ok');
   });
 
   onSubmit('forgot', async () => {

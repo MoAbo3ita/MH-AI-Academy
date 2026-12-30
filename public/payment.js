@@ -49,6 +49,7 @@
       must(r);
       await opts.done();
     });
+    form.append(h('p', { class: 'pf-sub pf-refund' }, 'بإرسال الطلب أنت موافق إن بعد فتح الحصة أو تفعيل الاشتراك مفيش استرداد. ', M.legalLink('refund', 'التفاصيل والاستثناءات')));
     return { form, resetCoupon: coupon.reset };
   };
 })();

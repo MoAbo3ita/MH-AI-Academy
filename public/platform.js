@@ -74,7 +74,7 @@
       h('button', { class: 'pf-x', type: 'button', 'aria-label': 'إغلاق', onclick: () => close() }, '✕'),
       title ? h('h3', { class: 'pf-modal-title', text: title }) : null, body);
     overlay.append(box);
-    function onKey(e) { if (e.key === 'Escape') close(); }
+    function onKey(e) { if (e.key === 'Escape' && [...document.querySelectorAll('.pf-overlay')].pop() === overlay) close(); }   // النافذة اللي فوق بس
     function close() {
       overlay.remove(); document.removeEventListener('keydown', onKey);
       if (!$('.pf-overlay')) document.body.classList.remove('pf-lock');
@@ -145,6 +145,20 @@
 
   /* ---------- قواعد الحساب (إنشاء الحساب + التسجيل العام + تغيير كلمة المرور) ---------- */
   function checkPassword(p) { if (p.length < 8) throw new Error('كلمة المرور لازم 8 أحرف على الأقل.'); }
+  // بعد التسجيل: الرسالة ساعات بتنزل في السبام، والطالب لازم يعلّم إنها مش سبام عشان الجاي يوصله
+  const mailNote = (email) => h('div', { class: 'pf-note' }, h('strong', { text: '📧 بص على إيميلك' }), h('br'),
+    'بعتنالك رسالة من MH AI Academy على ', h('bdi', { dir: 'ltr', style: 'overflow-wrap:anywhere', text: email }), '. لو مش في الوارد، افتح السبام (Spam)، وادخل على الرسالة واضغط «ليست رسالة غير مرغوب فيها» (Not spam)، عشان رسايلنا الجاية توصلك في الوارد.');
+  // موافقات التسجيل: إجبارية، وتاريخها بيتحفظ مع الحساب (consent_at)
+  function consentBoxes() {
+    const { legalLink } = window.MH;   // من legal.js
+    const box = (...text) => { const input = h('input', { type: 'checkbox', required: true }); return { input, el: h('label', { class: 'pf-consent' }, input, h('span', {}, ...text)) }; };
+    const guardian = box('ولي أمري عارف وموافق على تسجيلي، وعلى استخدام بياناتي وبياناته في المتابعة والتواصل.');
+    const terms = box('قرأت ووافقت على ', legalLink('terms'), ' و', legalLink('privacy'), ' و', legalLink('refund'), '.');
+    return { el: h('div', {}, guardian.el, terms.el), check() {
+      if (!guardian.input.checked) throw new Error('لازم ولي الأمر يكون موافق على التسجيل. علّم على موافقته.');
+      if (!terms.input.checked) throw new Error('لازم توافق على الشروط وسياسة الخصوصية.');
+    } };
+  }
   function checkSignup(v) {
     const phoneHint = ' غير صحيح (11 رقم يبدأ بـ 010 أو 011 أو 012 أو 015).';
     if (v.full_name.length < 3) throw new Error('اكتب اسمك بالكامل (3 أحرف على الأقل).');
@@ -156,7 +170,7 @@
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.email)) throw new Error('الإيميل غير صحيح.');
     checkPassword(v.password);
   }
-  const signUp = ({ email, password, full_name, phone, parent_phone, grade }) => sb.auth.signUp({ email, password, options: { data: { full_name, phone, parent_phone, grade } } });
+  const signUp = ({ email, password, full_name, phone, parent_phone, grade }) => sb.auth.signUp({ email, password, options: { data: { full_name, phone, parent_phone, grade, consent_at: new Date().toISOString(), guardian_consent: true } } });
 
   /* ---------- الجلسة والصلاحيات ---------- */
   async function getUser() { const { data } = await sb.auth.getSession(); return data && data.session ? data.session.user : null; }
@@ -215,6 +229,6 @@
   }
 
   window.MH = { sb, CFG, $, $$, h, toast, openModal, friendlyError, getUser, getProfile, requireUser, touchDevice, loadSettings, renderHeader,
-    btn, badge, kv, say, field, withEye, must, digitsOnly, phoneInput, gradeOptions, makeForm, checkFile, upload, uploadOwn, openLater, openFile, copyText, planPrice, methodName, isSubscribed, checkPassword, checkSignup, signUp,
+    btn, badge, kv, say, field, withEye, must, digitsOnly, phoneInput, gradeOptions, makeForm, checkFile, upload, uploadOwn, openLater, openFile, copyText, planPrice, methodName, isSubscribed, checkPassword, checkSignup, consentBoxes, mailNote, signUp,
     GRADES, GRADE_INFO, loadGrades, PHONE_RE, cleanEmail, uuid, fmtDate, gradeLabel, LETTERS: ['أ', 'ب', 'ج', 'د', 'هـ', 'و'] };
 })();
