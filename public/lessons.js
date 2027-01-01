@@ -20,6 +20,7 @@
   let settings = {}, lessons = [], allLessons = [], pdfs = [], libPdfs = [], orders = [];
   let tab = 'lessons';
   let gradeFilter = profile.grade || '';
+  const lockGrade = profile.role !== 'admin' && !!profile.grade;   // الطالب يشوف صفّه بس
   const content = $('#content'), toolbar = $('#toolbar');
 
   /* ---------- تحميل البيانات ---------- */
@@ -47,7 +48,7 @@
   const bundleFile = (l) => (l.pdf_id && l.bundle_price_egp != null && !l.is_free && l.allow_purchase !== false) ? pdfs.find((p) => p.id === l.pdf_id && !p.is_free) || null : null;
   const pendingFor = (l) => orders.some((o) => o.status === 'pending' && o.item_id === l.id && (o.item_type === 'lesson' || o.item_type === 'bundle'));
   const latestOrder = (type, id) => orders.find((o) => o.item_id === id && (o.item_type === type || (type === 'lesson' && o.item_type === 'bundle')));   // الأحدث أولًا، والباقة تبع الحصة
-  const gradeOk = (it) => !gradeFilter || it.grade === 'all' || it.grade === gradeFilter;
+  const gradeOk = (type, it) => !gradeFilter || it.grade === 'all' || it.grade === gradeFilter || (lockGrade && !it.is_free && hasAccess(type, it));   // اللي اشتراه من صف تاني يفضل ظاهر له
 
   /* ---------- البطاقات ---------- */
   const canBuy = (item) => item.allow_purchase !== false;   // الشراء الفردي مسموح (الافتراضي)
@@ -99,7 +100,7 @@
   /* ---------- العرض ---------- */
   function renderToolbar() {
     toolbar.replaceChildren();
-    if (tab === 'orders') return;
+    if (tab === 'orders' || lockGrade) return;
     const sel = h('select', { class: 'form-input', 'aria-label': 'تصفية بالصف', onchange: (e) => { gradeFilter = e.target.value; render(); } },
       M.gradeOptions(GRADES, 'كل الصفوف'));
     sel.value = gradeFilter; toolbar.append(sel);
@@ -109,7 +110,7 @@
     renderToolbar();
     if (tab === 'orders') return renderOrders();
     const type = tab === 'lessons' ? 'lesson' : 'pdf';
-    const list = (tab === 'lessons' ? lessons : libPdfs).filter(gradeOk);
+    const list = (tab === 'lessons' ? lessons : libPdfs).filter((it) => gradeOk(type, it));
     if (!list.length) return content.replaceChildren(h('p', { class: 'pf-empty', text: tab === 'lessons' ? 'لا توجد حصص متاحة لهذا الصف حاليًا. تابعنا قريبًا!' : 'لا توجد ملفات متاحة لهذا الصف حاليًا.' }));
     content.replaceChildren(h('div', { class: 'pf-grid' }, list.map((it) => card(type, it))));
   }
